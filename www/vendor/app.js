@@ -2,13 +2,14 @@ const {
   useState,
   useEffect,
   useMemo,
+  useCallback,
   useRef
 } = React;
 
 // ============================================================================
 // CONSTANTES Y CONFIGURACIÓN INICIAL
 // ============================================================================
-const APP_VERSION = '2.0.0';
+const APP_VERSION = '2.5.0';
 const DEVELOPERS = 'Erika Milena Bernal Miranda y Juan Diego Quintero Zambrano';
 
 const DEFAULT_CATEGORIES = ['Servicios', 'Transporte', 'Comida', 'Hogar'];
@@ -145,6 +146,44 @@ function useLocalDB(key, initialValue, migrateFn) {
   }, [key, data]);
 
   return [data, setData];
+}
+
+// ============================================================================
+// DETECCIÓN DE ENTORNO NATIVO (CAPACITOR / ANDROID WEBVIEW) Y EXPORTACIÓN
+// ============================================================================
+function isCapacitorNativeEnvironment() {
+  if (typeof window === 'undefined') return false;
+  const cap = window.Capacitor;
+  if (!cap) return false;
+  if (typeof cap.isNativePlatform === 'function') {
+    return Boolean(cap.isNativePlatform());
+  }
+  return Boolean(cap.platform && cap.platform !== 'web');
+}
+
+function isUserCancellationError(err) {
+  if (!err) return false;
+  const msg = String(err.message || err).toLowerCase();
+  return (
+    msg.includes('cancel') ||
+    msg.includes('canceled') ||
+    msg.includes('cancelled') ||
+    msg.includes('dismiss') ||
+    msg.includes('abort')
+  );
+}
+
+// Renderiza modales directamente en document.body para que la sombra y el desenfoque cubran toda la pantalla
+function renderModalPortal(node) {
+  if (
+    typeof ReactDOM !== 'undefined' &&
+    typeof ReactDOM.createPortal === 'function' &&
+    typeof document !== 'undefined' &&
+    document.body
+  ) {
+    return ReactDOM.createPortal(node, document.body);
+  }
+  return node;
 }
 
 // ============================================================================
@@ -447,12 +486,71 @@ const AlertTriangle = (p) =>
     React.createElement('line', { x1: '12', y1: '17', x2: '12.01', y2: '17' })
   );
 
+const CopyIcon = (p) =>
+  React.createElement(
+    SvgIcon,
+    p,
+    React.createElement('rect', { x: '9', y: '9', width: '13', height: '13', rx: '2', ry: '2' }),
+    React.createElement('path', { d: 'M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1' })
+  );
+
+const ClipboardPaste = (p) =>
+  React.createElement(
+    SvgIcon,
+    p,
+    React.createElement('path', { d: 'M15 2H9a1 1 0 0 0-1 1v2c0 .6.4 1 1 1h6c.6 0 1-.4 1-1V3c0-.6-.4-1-1-1Z' }),
+    React.createElement('path', {
+      d: 'M8 4H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2M16 4h2a2 2 0 0 1 2 2v2M11 14h10'
+    }),
+    React.createElement('path', { d: 'm17 10 4 4-4 4' })
+  );
+
+// Marcas de agua de las tarjetas de capital: billete, y flecha + monedas (ingresado / gastado)
+const Banknote = (p) =>
+  React.createElement(
+    SvgIcon,
+    p,
+    React.createElement('rect', { x: '2', y: '6', width: '20', height: '12', rx: '2' }),
+    React.createElement('circle', { cx: '12', cy: '12', r: '2.5' }),
+    React.createElement('path', { d: 'M6 12h.01M18 12h.01' })
+  );
+
+// Monedas apiladas (base común de CoinsUp y CoinsDown)
+const coinStack = [
+  React.createElement('ellipse', { key: 'c1', cx: '16', cy: '14', rx: '5', ry: '2' }),
+  React.createElement('path', { key: 'c2', d: 'M11 14v5c0 1.1 2.24 2 5 2s5-.9 5-2v-5' }),
+  React.createElement('path', { key: 'c3', d: 'M11 16.5c0 1.1 2.24 2 5 2s5-.9 5-2' })
+];
+
+const CoinsUp = (p) =>
+  React.createElement(
+    SvgIcon,
+    p,
+    React.createElement('path', { d: 'M6 11V3' }),
+    React.createElement('path', { d: 'm2.5 6.5 3.5-3.5 3.5 3.5' }),
+    coinStack
+  );
+
+const CoinsDown = (p) =>
+  React.createElement(
+    SvgIcon,
+    p,
+    React.createElement('path', { d: 'M6 3v8' }),
+    React.createElement('path', { d: 'm2.5 7.5 3.5 3.5 3.5-3.5' }),
+    coinStack
+  );
+
 // Estilos complementarios para asegurar compatibilidad total con vendor/tailwind.css estático
 const OFFLINE_EXTRA_CSS = `
   .hidden { display: none !important; }
   .sticky { position: sticky; }
+  .inset-0 { top: 0 !important; right: 0 !important; bottom: 0 !important; left: 0 !important; }
   .inset-x-0 { left: 0; right: 0; }
   .inset-y-0 { top: 0; bottom: 0; }
+  .top-1\\/2 { top: 50%; }
+  .-translate-y-1\\/2 { transform: translateY(-50%); }
+  .right-2 { right: 0.5rem; }
+  .right-2\\.5 { right: 0.625rem; }
   .mx-auto { margin-left: auto; margin-right: auto; }
   .ml-auto { margin-left: auto; }
   .self-start { align-self: flex-start; }
@@ -477,9 +575,20 @@ const OFFLINE_EXTRA_CSS = `
   .shrink-0 { flex-shrink: 0; }
   .select-none { user-select: none; }
   .select-all { user-select: all; }
+  .appearance-none { -webkit-appearance: none; appearance: none; }
+  .backdrop-blur-sm { -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
   .gap-1\\.5 { gap: 0.375rem; }
   .gap-2\\.5 { gap: 0.625rem; }
   .gap-3\\.5 { gap: 0.875rem; }
+  .gap-4 { gap: 1rem; }
+  .gap-5 { gap: 1.25rem; }
+  .gap-6 { gap: 1.5rem; }
+  .space-y-3 > :not([hidden]) ~ :not([hidden]) { margin-top: 0.75rem; }
+  .space-y-3\\.5 > :not([hidden]) ~ :not([hidden]) { margin-top: 0.875rem; }
+  .space-y-4 > :not([hidden]) ~ :not([hidden]) { margin-top: 1rem; }
+  .space-y-5 > :not([hidden]) ~ :not([hidden]) { margin-top: 1.25rem; }
+  .space-y-6 > :not([hidden]) ~ :not([hidden]) { margin-top: 1.5rem; }
+  .p-3\\.5 { padding: 0.875rem; }
   .py-1\\.5 { padding-top: 0.375rem; padding-bottom: 0.375rem; }
   .py-2\\.5 { padding-top: 0.625rem; padding-bottom: 0.625rem; }
   .py-3\\.5 { padding-top: 0.875rem; padding-bottom: 0.875rem; }
@@ -495,16 +604,23 @@ const OFFLINE_EXTRA_CSS = `
   .h-20 { height: 5rem; }
   .w-28 { width: 7rem; }
   .h-28 { height: 7rem; }
+  .w-36 { width: 9rem; }
+  .h-36 { height: 9rem; }
   .w-40 { width: 10rem; }
   .h-1\\.5 { height: 0.375rem; }
+  .h-2\\.5 { height: 0.625rem; }
+  .pl-3 { padding-left: 0.75rem; }
   .pl-8 { padding-left: 2rem; }
   .pl-9 { padding-left: 2.25rem; }
+  .pr-5 { padding-right: 1.25rem; }
+  .pr-7 { padding-right: 1.75rem; }
+  .pr-8 { padding-right: 2rem; }
   .opacity-40 { opacity: 0.4; }
   .cursor-not-allowed { cursor: not-allowed; }
   .min-w-\\[3\\.2rem\\] { min-width: 3.2rem; }
-  .min-h-\\[420px\\] { min-height: 420px; }
   .max-w-\\[26px\\] { max-width: 26px; }
   .z-\\[60\\] { z-index: 60; }
+  .z-\\[65\\] { z-index: 65; }
   .z-\\[70\\] { z-index: 70; }
   .z-\\[75\\] { z-index: 75; }
   .z-\\[80\\] { z-index: 80; }
@@ -547,7 +663,7 @@ const OFFLINE_EXTRA_CSS = `
     transition: transform 0.15s ease;
   }
 
-  /* Colores verdes y acentos nuevos */
+  /* Colores verdes y acentos */
   .bg-green-600 { background-color: #16a34a; }
   .hover\\:bg-green-700:hover { background-color: #15803d; }
   .text-green-400 { color: #4ade80; }
@@ -571,6 +687,7 @@ const OFFLINE_EXTRA_CSS = `
   .bg-black\\/20 { background-color: rgba(0, 0, 0, 0.2); }
   .hover\\:bg-black\\/30:hover { background-color: rgba(0, 0, 0, 0.3); }
   .hover\\:bg-black\\/35:hover { background-color: rgba(0, 0, 0, 0.35); }
+  .bg-black\\/70 { background-color: rgba(0, 0, 0, 0.72); }
   .bg-black\\/75 { background-color: rgba(0, 0, 0, 0.75); }
   .bg-black\\/80 { background-color: rgba(0, 0, 0, 0.8); }
   .dark .dark\\:bg-gray-950 { background-color: #030712; }
@@ -665,6 +782,758 @@ const OFFLINE_EXTRA_CSS = `
 `;
 
 // ============================================================================
+// CAPA DE DISEÑO "BRASA" (tokens, neutros cálidos, componentes y movimiento)
+// ============================================================================
+const HESTIA_DESIGN_CSS = `
+/* ---------- 1. TOKENS ---------- */
+:root, .hestia-root {
+  --hx-red: #E32636;
+  --hx-red-400: #EA5C68;
+  --hx-red-600: #CB1A29;
+  --hx-red-700: #A71622;
+  --hx-red-text: #E32636;
+  --hx-red-tint: rgba(227, 38, 54, 0.08);
+  --hx-red-tint-2: rgba(227, 38, 54, 0.14);
+  --hx-red-line: rgba(227, 38, 54, 0.30);
+  --hx-red-glow: rgba(227, 38, 54, 0.45);
+
+  --hx-green: #16A34A;
+  --hx-green-text: #15803D;
+  --hx-green-tint: rgba(22, 163, 74, 0.11);
+
+  --hx-bg: #F7F4F3;
+  --hx-surface: #FFFFFF;
+  --hx-surface-2: #FAF6F5;
+  --hx-surface-3: #F3EEEC;
+  --hx-surface-4: #E9E2DF;
+  --hx-track: #D9D0CC;
+  --hx-row-hover: #FFFFFF;
+  --hx-border: #E8E1DE;
+  --hx-border-soft: #F0EAE8;
+  --hx-border-strong: #D6CDC9;
+  --hx-text: #1C1917;
+  --hx-text-2: #57534E;
+  --hx-text-3: #6B645F;
+  --hx-text-4: #857D79;
+
+  --hx-shadow-sm: 0 1px 2px rgba(28, 25, 23, 0.04), 0 1px 1px rgba(28, 25, 23, 0.03);
+  --hx-shadow-md: 0 1px 2px rgba(28, 25, 23, 0.05), 0 10px 24px -10px rgba(28, 25, 23, 0.14);
+  --hx-ease: cubic-bezier(0.22, 0.8, 0.24, 1);
+}
+
+.hestia-root {
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif;
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  color: var(--hx-text);
+  background-color: var(--hx-bg);
+  background-image: radial-gradient(60rem 26rem at 90% -8%, rgba(227, 38, 54, 0.07), transparent 62%);
+  background-repeat: no-repeat;
+}
+
+:root.dark, .hestia-root.dark {
+  --hx-red-text: #EA5C68;
+  --hx-red-tint: rgba(227, 38, 54, 0.11);
+  --hx-red-tint-2: rgba(227, 38, 54, 0.20);
+  --hx-red-line: rgba(227, 38, 54, 0.40);
+
+  --hx-green-text: #4ADE80;
+  --hx-green-tint: rgba(34, 197, 94, 0.13);
+
+  --hx-bg: #0E0C0C;
+  --hx-surface: #181415;
+  --hx-surface-2: #211C1D;
+  --hx-surface-3: #2C2526;
+  --hx-surface-4: #3A3233;
+  --hx-track: #4A4142;
+  --hx-row-hover: #2A2324;
+  --hx-border: #2B2425;
+  --hx-border-soft: #231D1E;
+  --hx-border-strong: #3D3536;
+  --hx-text: #F5F1F0;
+  --hx-text-2: #CFC7C5;
+  --hx-text-3: #A39997;
+  --hx-text-4: #8D8381;
+
+  --hx-shadow-sm: 0 1px 0 rgba(255, 255, 255, 0.03) inset, 0 6px 16px -10px rgba(0, 0, 0, 0.7);
+  --hx-shadow-md: 0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 14px 30px -14px rgba(0, 0, 0, 0.8);
+}
+
+.hestia-root.dark {
+  background-image: radial-gradient(60rem 26rem at 90% -8%, rgba(227, 38, 54, 0.13), transparent 62%);
+}
+
+/* ---------- 2. BASE ---------- */
+.hestia-root ::selection, .hx-portal-scope ::selection { background: rgba(227, 38, 54, 0.28); }
+.hestia-root h1, .hestia-root h2, .hestia-root h3, .hx-portal-scope h2, .hx-portal-scope h3 { letter-spacing: -0.015em; }
+.hestia-root input::placeholder, .hestia-root textarea::placeholder,
+.hx-portal-scope input::placeholder, .hx-portal-scope textarea::placeholder { color: var(--hx-text-4); opacity: 1; }
+
+.hestia-root * { scrollbar-width: thin; scrollbar-color: var(--hx-surface-4) transparent; }
+.hestia-root ::-webkit-scrollbar { width: 10px; height: 10px; }
+.hestia-root ::-webkit-scrollbar-thumb { background: var(--hx-surface-4); border-radius: 9999px; border: 3px solid transparent; background-clip: padding-box; }
+.hestia-root .scrollbar-hide::-webkit-scrollbar { display: none; }
+
+.hestia-root .font-black, .hx-portal-scope .font-black { font-weight: 700; }
+.hestia-root .font-extrabold, .hx-portal-scope .font-extrabold { font-weight: 700; }
+.hestia-root .font-bold, .hx-portal-scope .font-bold { font-weight: 600; }
+
+.hestia-root :is(button, a, select, [tabindex]):focus-visible,
+.hx-portal-scope :is(button, a, select, [tabindex]):focus-visible {
+  outline: 2px solid var(--hx-red);
+  outline-offset: 2px;
+}
+.hestia-root :is(input, textarea):not([type="range"]):focus,
+.hx-portal-scope :is(input, textarea):not([type="range"]):focus { box-shadow: 0 0 0 4px var(--hx-red-tint-2); }
+.hestia-root :is(input, textarea):focus-visible,
+.hx-portal-scope :is(input, textarea):focus-visible { outline: none; }
+.hestia-root input[type="range"]:focus-visible { outline: 2px solid var(--hx-red); outline-offset: 4px; }
+.hestia-root select, .hx-portal-scope select { -webkit-appearance: none; appearance: none; color-scheme: light; }
+.hestia-root.dark select, .dark .hx-portal-scope select { color-scheme: dark; }
+.hestia-root select option, .hx-portal-scope select option { background-color: #FFFFFF; color: #1C1917; }
+.hestia-root.dark select option, .dark .hx-portal-scope select option { background-color: #1E191A; color: #F5F1F0; }
+
+/* ---------- 3. REMAPEO DE NEUTROS (App + Portales) ---------- */
+:is(.hestia-root, .hx-portal-scope) .bg-white { background-color: var(--hx-surface); }
+:is(.hestia-root, .hx-portal-scope) .bg-gray-50 { background-color: var(--hx-surface-2); }
+:is(.hestia-root, .hx-portal-scope) .bg-gray-100 { background-color: var(--hx-surface-3); }
+:is(.hestia-root, .hx-portal-scope) .bg-gray-200 { background-color: var(--hx-surface-4); }
+:is(.hestia-root, .hx-portal-scope) .bg-gray-300 { background-color: var(--hx-track); }
+:is(.hestia-root, .hx-portal-scope) .bg-gray-800 { background-color: #262021; }
+:is(.hestia-root, .hx-portal-scope) .bg-gray-900 { background-color: #1C1718; }
+:is(.hestia-root, .hx-portal-scope) .hover\\:bg-gray-50:hover { background-color: var(--hx-surface-2); }
+:is(.hestia-root, .hx-portal-scope) .hover\\:bg-gray-100:hover { background-color: var(--hx-surface-3); }
+:is(.hestia-root, .hx-portal-scope) .hover\\:bg-gray-200:hover { background-color: var(--hx-surface-4); }
+:is(.hestia-root, .hx-portal-scope) .hover\\:bg-gray-300:hover { background-color: var(--hx-track); }
+:is(.hestia-root, .hx-portal-scope) .hover\\:bg-gray-800:hover { background-color: #302829; }
+:is(.hestia-root, .hx-portal-scope) .border-gray-100 { border-color: var(--hx-border-soft); }
+:is(.hestia-root, .hx-portal-scope) .border-gray-200 { border-color: var(--hx-border); }
+:is(.hestia-root, .hx-portal-scope) .border-gray-300 { border-color: var(--hx-border-strong); }
+:is(.hestia-root, .hx-portal-scope) .border-gray-700 { border-color: #3A3233; }
+:is(.hestia-root, .hx-portal-scope) .hover\\:border-gray-300:hover { border-color: var(--hx-border-strong); }
+:is(.hestia-root, .hx-portal-scope) .text-gray-400 { color: var(--hx-text-4); }
+:is(.hestia-root, .hx-portal-scope) .text-gray-500 { color: var(--hx-text-3); }
+:is(.hestia-root, .hx-portal-scope) .text-gray-600,
+:is(.hestia-root, .hx-portal-scope) .text-gray-700 { color: var(--hx-text-2); }
+:is(.hestia-root, .hx-portal-scope) .text-gray-800,
+:is(.hestia-root, .hx-portal-scope) .text-gray-900 { color: var(--hx-text); }
+:is(.hestia-root, .hx-portal-scope) .hover\\:text-gray-600:hover { color: var(--hx-text-2); }
+:is(.hestia-root, .hx-portal-scope) .hover\\:text-gray-900:hover { color: var(--hx-text); }
+
+.hestia-root.dark .bg-white:not([class*="dark:bg-"]) { background-color: #FFFFFF; }
+
+:is(.hestia-root.dark, .dark .hx-portal-scope) .dark\\:bg-gray-950 { background-color: var(--hx-bg); }
+:is(.hestia-root.dark, .dark .hx-portal-scope) .dark\\:bg-gray-900 { background-color: var(--hx-surface); }
+:is(.hestia-root.dark, .dark .hx-portal-scope) .dark\\:bg-gray-800 { background-color: var(--hx-surface-2); }
+:is(.hestia-root.dark, .dark .hx-portal-scope) .dark\\:bg-gray-700 { background-color: var(--hx-surface-3); }
+:is(.hestia-root.dark, .dark .hx-portal-scope) .dark\\:hover\\:bg-gray-800:hover { background-color: var(--hx-surface-2); }
+:is(.hestia-root.dark, .dark .hx-portal-scope) .dark\\:hover\\:bg-gray-700:hover { background-color: var(--hx-surface-3); }
+:is(.hestia-root.dark, .dark .hx-portal-scope) .dark\\:border-gray-800 { border-color: var(--hx-border); }
+:is(.hestia-root.dark, .dark .hx-portal-scope) .dark\\:border-gray-700 { border-color: var(--hx-border-strong); }
+:is(.hestia-root.dark, .dark .hx-portal-scope) .dark\\:hover\\:border-gray-700:hover { border-color: var(--hx-border-strong); }
+:is(.hestia-root.dark, .dark .hx-portal-scope) .dark\\:text-white,
+:is(.hestia-root.dark, .dark .hx-portal-scope) .dark\\:text-gray-100,
+:is(.hestia-root.dark, .dark .hx-portal-scope) .dark\\:text-gray-200 { color: var(--hx-text); }
+:is(.hestia-root.dark, .dark .hx-portal-scope) .dark\\:text-gray-300 { color: var(--hx-text-2); }
+:is(.hestia-root.dark, .dark .hx-portal-scope) .dark\\:text-gray-400 { color: var(--hx-text-3); }
+:is(.hestia-root.dark, .dark .hx-portal-scope) .dark\\:text-gray-500 { color: var(--hx-text-4); }
+:is(.hestia-root.dark, .dark .hx-portal-scope) .dark\\:hover\\:text-white:hover,
+:is(.hestia-root.dark, .dark .hx-portal-scope) .dark\\:hover\\:text-gray-200:hover { color: var(--hx-text); }
+
+/* ---------- 3c. REMAPEO SEMÁNTICO ---------- */
+:is(.hestia-root, .hx-portal-scope) .text-\\[\\#E32636\\] { color: var(--hx-red-text); }
+:is(.hestia-root, .hx-portal-scope) .hover\\:text-\\[\\#E32636\\]:hover { color: var(--hx-red-text); }
+:is(.hestia-root, .hx-portal-scope) .hover\\:text-red-500:hover { color: var(--hx-red-text); }
+:is(.hestia-root, .hx-portal-scope) .text-green-500,
+:is(.hestia-root, .hx-portal-scope) .hover\\:text-green-500:hover { color: var(--hx-green-text); }
+:is(.hestia-root, .hx-portal-scope) .bg-red-500 { background-color: var(--hx-red); }
+:is(.hestia-root, .hx-portal-scope) .bg-red-600 { background-color: var(--hx-red-600); }
+:is(.hestia-root, .hx-portal-scope) .border-red-500 { border-color: var(--hx-red); }
+:is(.hestia-root, .hx-portal-scope) .hover\\:bg-red-700:hover { background-color: var(--hx-red-600); }
+:is(.hestia-root, .hx-portal-scope) .bg-red-500\\/10,
+:is(.hestia-root, .hx-portal-scope) .hover\\:bg-red-500\\/10:hover { background-color: var(--hx-red-tint); }
+:is(.hestia-root, .hx-portal-scope) .bg-red-500\\/15 { background-color: var(--hx-red-tint-2); }
+:is(.hestia-root, .hx-portal-scope) .border-red-500\\/30 { border-color: var(--hx-red-line); }
+:is(.hestia-root, .hx-portal-scope) .hover\\:bg-\\[\\#E32636\\]:hover { background-color: var(--hx-red); }
+:is(.hestia-root, .hx-portal-scope) .bg-green-500\\/10 { background-color: var(--hx-green-tint); }
+:is(.hestia-root, .hx-portal-scope) .hover\\:text-blue-500:hover { color: var(--hx-text); }
+:is(.hestia-root, .hx-portal-scope) .hover\\:bg-blue-500\\/15:hover { background-color: var(--hx-surface-4); }
+:is(.hestia-root, .hx-portal-scope) .hover\\:text-white:hover { color: #FFFFFF; }
+
+/* ---------- 4. TARJETAS ---------- */
+.hestia-root .hx-card {
+  box-shadow: var(--hx-shadow-sm);
+  transition: box-shadow 0.25s var(--hx-ease), border-color 0.25s var(--hx-ease), transform 0.25s var(--hx-ease);
+}
+.hestia-root .hx-card-hover:hover {
+  border-color: var(--hx-red-line);
+  box-shadow: 0 14px 32px -16px var(--hx-red-glow);
+  transform: translateY(-2px);
+}
+
+/* ---------- 5. BOTONES PRIMARIOS ---------- */
+:is(.hestia-root, .hx-portal-scope) :is(button[class*="bg-[#E32636]"], button[class*="bg-green-600"]):not([class*="rounded-full"]) {
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.22) inset, 0 8px 16px -8px var(--hx-red-glow);
+  transition: transform 0.18s var(--hx-ease), box-shadow 0.25s var(--hx-ease), background-color 0.2s, opacity 0.2s;
+}
+:is(.hestia-root, .hx-portal-scope) button[class*="bg-green-600"]:not([class*="rounded-full"]) {
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.22) inset, 0 8px 16px -8px rgba(22, 163, 74, 0.55);
+}
+:is(.hestia-root, .hx-portal-scope) :is(button[class*="bg-[#E32636]"], button[class*="bg-green-600"]):not([class*="rounded-full"]):not(:disabled):not(.cursor-not-allowed):hover {
+  transform: translateY(-1px);
+}
+:is(.hestia-root, .hx-portal-scope) :is(button[class*="bg-[#E32636]"], button[class*="bg-green-600"]):not([class*="rounded-full"]):not(:disabled):not(.cursor-not-allowed):active {
+  transform: scale(0.97);
+}
+:is(.hestia-root, .hx-portal-scope) button.cursor-not-allowed { box-shadow: none; }
+
+/* ---------- 5b. SELECTORES DESPLEGABLES DE BOTÓN COMPLETO ---------- */
+.hx-select-pill {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.55rem 0.9rem;
+  border-radius: 0.95rem;
+  background-color: var(--hx-surface-3);
+  border: 1px solid var(--hx-border-strong);
+  cursor: pointer;
+  user-select: none;
+  transition: border-color 0.2s var(--hx-ease), background-color 0.2s var(--hx-ease), box-shadow 0.2s var(--hx-ease);
+}
+.hx-select-pill:hover {
+  border-color: var(--hx-red);
+}
+.hx-select-pill.is-income:hover {
+  border-color: var(--hx-green);
+}
+.hx-select-pill:focus-within {
+  border-color: var(--hx-red);
+  box-shadow: 0 0 0 3px var(--hx-red-tint-2);
+}
+.hx-select-pill.is-income:focus-within {
+  border-color: var(--hx-green);
+  box-shadow: 0 0 0 3px var(--hx-green-tint);
+}
+.hx-select-pill-content {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  pointer-events: none;
+  white-space: nowrap;
+}
+.hx-select-pill-chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-left: 0.2rem;
+  color: var(--hx-text-4);
+  pointer-events: none;
+  flex-shrink: 0;
+}
+.hx-select-pill-native {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+  z-index: 2;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+/* ---------- 6. BARRA DE MARCA ---------- */
+.hestia-root .hx-brand-bar { position: relative; }
+.hestia-root .hx-brand-bar::after {
+  content: "";
+  position: absolute;
+  left: 0; right: 0; bottom: 0;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.4), transparent);
+  pointer-events: none;
+}
+
+/* ---------- 7. NAVEGACIÓN LATERAL ---------- */
+.hestia-root .hx-sidebar { background-image: linear-gradient(180deg, var(--hx-red-tint), transparent 240px); }
+.hestia-root .hx-nav-item {
+  position: relative;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.5rem 0.75rem 0.5rem 0.5rem;
+  border-radius: 1rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-align: left;
+  color: var(--hx-text-2);
+  transition: background-color 0.2s var(--hx-ease), color 0.2s var(--hx-ease);
+}
+.hestia-root .hx-nav-icon {
+  display: grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 0.75rem;
+  color: var(--hx-text-4);
+  transition: background-color 0.25s var(--hx-ease), color 0.2s, box-shadow 0.25s var(--hx-ease), transform 0.25s var(--hx-ease);
+}
+.hestia-root .hx-nav-item:hover { background-color: var(--hx-surface-3); color: var(--hx-text); }
+.hestia-root .hx-nav-item:hover .hx-nav-icon { color: var(--hx-text-2); }
+.hestia-root .hx-nav-item.is-active {
+  color: var(--hx-text);
+  background-image: linear-gradient(90deg, var(--hx-red-tint-2), var(--hx-red-tint) 55%, transparent);
+}
+.hestia-root .hx-nav-item.is-active::before {
+  content: "";
+  position: absolute;
+  left: -0.75rem;
+  top: 22%;
+  bottom: 22%;
+  width: 4px;
+  border-radius: 0 4px 4px 0;
+  background: var(--hx-red);
+  box-shadow: 0 0 14px var(--hx-red-glow);
+}
+.hestia-root .hx-nav-item.is-active .hx-nav-icon {
+  background-color: var(--hx-red);
+  color: #FFFFFF;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.25) inset, 0 8px 16px -6px var(--hx-red-glow);
+}
+
+/* ---------- 8. TARJETA "BRASA" (sidebar) ---------- */
+.hestia-root .hx-ember-card {
+  position: relative;
+  overflow: hidden;
+  margin: 0.75rem;
+  padding: 1rem;
+  border-radius: 1.25rem;
+  color: #F5F1F0;
+  background:
+    radial-gradient(120% 140% at 100% 0%, rgba(227, 38, 54, 0.55), rgba(227, 38, 54, 0) 62%),
+    linear-gradient(165deg, #2A1E1F 0%, #151011 100%);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.07) inset, 0 16px 30px -18px var(--hx-red-glow);
+}
+.hestia-root .hx-ember-card .hx-mark { position: absolute; right: 0.75rem; bottom: 0.55rem; width: 3.75rem; height: 3.75rem; color: #FFFFFF; opacity: 0.2; pointer-events: none; transform: rotate(-8deg); }
+.hestia-root .hx-ember-label { font-size: 0.625rem; letter-spacing: 0.14em; text-transform: uppercase; font-weight: 600; color: rgba(255, 255, 255, 0.62); }
+.hestia-root .hx-ember-value { position: relative; margin-top: 0.25rem; font-size: 1.25rem; font-weight: 700; letter-spacing: -0.02em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hestia-root .hx-ember-value.is-pos { color: #4ADE80; }
+.hestia-root .hx-ember-value.is-neg { color: #FF8F99; }
+.hestia-root .hx-ember-foot { position: relative; margin-top: 0.75rem; padding-top: 0.6rem; border-top: 1px solid rgba(255, 255, 255, 0.1); font-size: 0.625rem; font-weight: 600; color: rgba(255, 255, 255, 0.5); }
+
+/* ---------- 9. NAVEGACIÓN INFERIOR MÓVIL ---------- */
+.hestia-root .hestia-mobile-nav.hx-mobile-nav {
+  left: 0.75rem !important;
+  right: 0.75rem !important;
+  width: auto !important;
+  bottom: calc(0.6rem + env(safe-area-inset-bottom, 0px)) !important;
+  padding: 0.35rem;
+  gap: 0.25rem;
+  border: 1px solid var(--hx-border);
+  border-radius: 1.5rem;
+  background-color: var(--hx-surface);
+  background-color: color-mix(in srgb, var(--hx-surface) 80%, transparent);
+  -webkit-backdrop-filter: blur(18px) saturate(1.5);
+  backdrop-filter: blur(18px) saturate(1.5);
+  box-shadow: 0 20px 40px -16px rgba(0, 0, 0, 0.4), 0 2px 6px rgba(0, 0, 0, 0.08);
+}
+.hestia-root .hx-tab {
+  position: relative;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.2rem;
+  padding: 0.4rem 0.25rem;
+  border-radius: 1rem;
+  font-size: 0.625rem;
+  font-weight: 600;
+  color: var(--hx-text-4);
+  transition: color 0.2s var(--hx-ease);
+}
+.hestia-root .hx-tab-icon {
+  display: grid;
+  place-items: center;
+  width: 3.25rem;
+  height: 1.8rem;
+  border-radius: 9999px;
+  transition: background-color 0.25s var(--hx-ease), transform 0.25s var(--hx-ease);
+}
+.hestia-root .hx-tab.is-active { color: var(--hx-red-text); }
+.hestia-root .hx-tab.is-active .hx-tab-icon { background-color: var(--hx-red-tint-2); transform: translateY(-1px); }
+.hestia-root .hx-tab:active .hx-tab-icon { transform: scale(0.9); }
+
+/* ---------- 10. HÉROE DE BALANCE GENERAL ---------- */
+.hestia-root .hx-hero {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  padding: 1.25rem;
+  border-radius: 1.75rem;
+  color: #F5F1F0;
+  background:
+    radial-gradient(120% 130% at 100% -10%, rgba(227, 38, 54, 0.62) 0%, rgba(227, 38, 54, 0) 58%),
+    radial-gradient(80% 100% at -10% 120%, rgba(203, 26, 41, 0.30) 0%, rgba(203, 26, 41, 0) 60%),
+    linear-gradient(165deg, #2A1E1F 0%, #151011 100%);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.08) inset, 0 26px 50px -26px var(--hx-red-glow), 0 12px 24px -16px rgba(0, 0, 0, 0.5);
+}
+.hestia-root .hx-hero .hx-mark {
+  position: absolute;
+  right: 1.25rem;
+  bottom: 0.25rem;
+  width: 9rem;
+  height: 9rem;
+  color: #FFFFFF;
+  opacity: 0.1;
+  z-index: -1;
+  pointer-events: none;
+  transform: rotate(-6deg);
+}
+.hestia-root .hx-mark * { stroke-width: 1.2; }
+.hestia-root .hx-hero-top { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 0.75rem; }
+.hestia-root .hx-eyebrow { font-size: 0.6875rem; letter-spacing: 0.14em; text-transform: uppercase; font-weight: 600; color: rgba(255, 255, 255, 0.62); }
+.hestia-root .hx-hero-title { margin-top: 0.15rem; font-size: 1.125rem; font-weight: 700; color: #FFFFFF; }
+.hestia-root .hx-hero-sub { margin-top: 0.1rem; font-size: 0.75rem; color: rgba(255, 255, 255, 0.62); }
+.hestia-root .hx-glass-select {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem;
+  padding: 0.5rem 0.85rem;
+  border-radius: 0.9rem;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  cursor: pointer;
+  user-select: none;
+  transition: background-color 0.2s, border-color 0.2s;
+}
+.hestia-root .hx-glass-select:hover { background: rgba(255, 255, 255, 0.13); }
+.hestia-root .hx-glass-select:focus-within { border-color: rgba(255, 255, 255, 0.55); }
+.hestia-root .hx-glass-select .hx-glass-label { font-size: 0.75rem; font-weight: 600; color: rgba(255, 255, 255, 0.68); white-space: nowrap; }
+.hestia-root .hx-glass-select .hx-glass-value { font-size: 0.8125rem; font-weight: 700; color: #FFFFFF; white-space: nowrap; }
+.hestia-root .hx-glass-select .hx-caret { color: rgba(255, 255, 255, 0.7); pointer-events: none; flex-shrink: 0; margin-left: 0.15rem; }
+
+.hestia-root .hx-hero-balance { margin-top: 1.25rem; }
+.hestia-root .hx-hero-amount { margin-top: 0.3rem; font-size: clamp(2rem, 8vw, 3.1rem); line-height: 1.02; font-weight: 700; letter-spacing: -0.035em; color: #FFFFFF; overflow-wrap: anywhere; }
+.hestia-root .hx-hero-amount.is-neg { color: #FF8F99; }
+.hestia-root .hx-hero.is-center { text-align: center; padding: 1.75rem 1.25rem; }
+.hestia-root .hx-hero.is-center .hx-hero-amount { font-size: clamp(2.2rem, 9vw, 3.6rem); }
+
+.hestia-root .hx-flow { margin-top: 1.25rem; }
+.hestia-root .hx-flow-bar { display: flex; height: 0.5rem; gap: 3px; border-radius: 9999px; overflow: hidden; background: rgba(255, 255, 255, 0.1); }
+.hestia-root .hx-flow-in, .hestia-root .hx-flow-out { height: 100%; border-radius: 9999px; transition: width 0.7s var(--hx-ease); }
+.hestia-root .hx-flow-in { background: linear-gradient(90deg, #16A34A, #4ADE80); }
+.hestia-root .hx-flow-out { background: linear-gradient(90deg, #E32636, #FF5C6C); }
+.hestia-root .hx-flow-legend { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.5rem 0.75rem; margin-top: 0.9rem; }
+.hestia-root .hx-stat-label { display: flex; align-items: center; gap: 0.4rem; font-size: 0.6875rem; font-weight: 600; color: rgba(255, 255, 255, 0.62); }
+.hestia-root .hx-dot { width: 0.5rem; height: 0.5rem; border-radius: 9999px; flex-shrink: 0; }
+.hestia-root .hx-dot.is-in { background: #4ADE80; }
+.hestia-root .hx-dot.is-out { background: #FF5C6C; }
+.hestia-root .hx-dot.is-net { background: rgba(255, 255, 255, 0.7); }
+.hestia-root .hx-stat-value { margin-top: 0.15rem; font-size: clamp(0.8rem, 3.6vw, 1rem); font-weight: 700; letter-spacing: -0.015em; color: #FFFFFF; white-space: nowrap; }
+.hestia-root .hx-hero.is-center .hx-flow-legend { text-align: left; }
+
+/* ---------- 11. FILAS DE MOVIMIENTOS ---------- */
+.hestia-root .hx-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.75rem 0.875rem;
+  border-radius: 1.125rem;
+  border: 1px solid var(--hx-border-soft);
+  background-color: var(--hx-surface-2);
+  transition: background-color 0.2s var(--hx-ease), border-color 0.2s var(--hx-ease), box-shadow 0.25s var(--hx-ease), transform 0.25s var(--hx-ease);
+}
+.hestia-root .hx-row.is-inset { background-color: var(--hx-surface); border-color: var(--hx-border-soft); }
+.hestia-root .hx-row:hover { background-color: var(--hx-row-hover); border-color: var(--hx-border); box-shadow: var(--hx-shadow-md); transform: translateY(-1px); }
+.hestia-root .hx-avatar { display: grid; place-items: center; width: 2.5rem; height: 2.5rem; flex-shrink: 0; border-radius: 0.875rem; font-size: 0.95rem; font-weight: 700; text-transform: uppercase; }
+.hestia-root .hx-avatar.is-expense { background-color: var(--hx-red-tint-2); color: var(--hx-red-text); }
+.hestia-root .hx-avatar.is-income { background-color: var(--hx-green-tint); color: var(--hx-green-text); }
+.hestia-root .hx-row-main { flex: 1 1 auto; min-width: 0; }
+.hestia-root .hx-row-title { font-size: 0.875rem; font-weight: 600; color: var(--hx-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hestia-root .hx-row-meta { margin-top: 0.15rem; font-size: 0.6875rem; color: var(--hx-text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hestia-root .hx-row-meta .is-expense { color: var(--hx-red-text); font-weight: 600; }
+.hestia-root .hx-row-meta .is-income { color: var(--hx-green-text); font-weight: 600; }
+.hestia-root .hx-row-end { display: flex; align-items: center; gap: 0.65rem; flex-shrink: 0; }
+.hestia-root .hx-amount { font-size: 0.9375rem; font-weight: 700; letter-spacing: -0.015em; white-space: nowrap; }
+.hestia-root .hx-amount.is-expense { color: var(--hx-red-text); }
+.hestia-root .hx-amount.is-income { color: var(--hx-green-text); }
+.hestia-root .hx-row-actions { display: flex; align-items: center; gap: 0.35rem; opacity: 1; transform: none; }
+.hestia-root .hx-icon-btn {
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 0.625rem;
+  background-color: var(--hx-surface-3);
+  border: 1px solid var(--hx-border);
+  color: var(--hx-text-2);
+  transition: background-color 0.2s, color 0.2s, border-color 0.2s, transform 0.15s;
+}
+.hestia-root .hx-icon-btn:hover { background-color: var(--hx-surface-4); border-color: var(--hx-border-strong); color: var(--hx-text); }
+.hestia-root .hx-icon-btn.is-danger { color: var(--hx-red-text); }
+.hestia-root .hx-icon-btn.is-danger:hover { background-color: var(--hx-red-tint-2); border-color: var(--hx-red-line); color: var(--hx-red-text); }
+.hestia-root .hx-icon-btn:active { transform: scale(0.92); }
+
+@media (max-width: 639px) {
+  .hestia-root .hx-row { flex-wrap: wrap; }
+  .hestia-root .hx-row-end { margin-left: auto; gap: 0.5rem; }
+  .hestia-root .hx-row-meta { white-space: normal; line-height: 1.35; }
+  .hestia-root .hx-hero { padding: 1.1rem; }
+}
+
+/* ---------- 12. ESTADOS VACÍOS COMPACTOS ---------- */
+.hestia-root .hx-empty-compact {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 0.85rem 1rem;
+  border-radius: 1rem;
+  background-color: var(--hx-surface-2);
+  border: 1px dashed var(--hx-border-strong);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: var(--hx-text-3);
+  text-align: center;
+}
+.hestia-root .hx-empty-dot {
+  width: 0.45rem;
+  height: 0.45rem;
+  border-radius: 9999px;
+  flex-shrink: 0;
+}
+.hestia-root .hx-empty-dot.is-income { background-color: var(--hx-green); }
+.hestia-root .hx-empty-dot.is-expense { background-color: var(--hx-red); }
+
+/* ---------- 13. TARJETA DE TOTAL (analítica) ---------- */
+.hestia-root .hx-total-card { position: relative; isolation: isolate; }
+.hestia-root .hx-total-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background:
+    radial-gradient(90% 130% at 100% 0%, rgba(255, 255, 255, 0.20), transparent 55%),
+    radial-gradient(70% 110% at 0% 100%, rgba(0, 0, 0, 0.16), transparent 60%);
+  pointer-events: none;
+}
+.hestia-root .hx-total-card .hx-mark { position: absolute; right: 1rem; bottom: 0.65rem; width: 4.25rem; height: 4.25rem; color: #FFFFFF; opacity: 0.26; z-index: -1; pointer-events: none; }
+.hestia-root .hx-total-card > .relative { display: flex; flex-direction: column; justify-content: space-between; min-height: 6.25rem; }
+.hestia-root .hx-total-card.is-expense { box-shadow: 0 18px 34px -18px var(--hx-red-glow); }
+.hestia-root .hx-total-card.is-income { box-shadow: 0 18px 34px -18px rgba(22, 163, 74, 0.6); }
+
+/* ---------- 14. MODALES Y BACKDROP DE PANTALLA COMPLETA ---------- */
+.hx-backdrop {
+  position: fixed !important;
+  top: 0 !important;
+  right: 0 !important;
+  bottom: 0 !important;
+  left: 0 !important;
+  width: 100vw !important;
+  height: 100vh !important;
+  height: 100dvh !important;
+  margin: 0 !important;
+  padding: 1rem !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  background-color: rgba(10, 8, 9, 0.72) !important;
+  -webkit-backdrop-filter: blur(10px) saturate(1.15) !important;
+  backdrop-filter: blur(10px) saturate(1.15) !important;
+  box-shadow: inset 0 0 140px rgba(0, 0, 0, 0.65) !important;
+  animation: hx-fade 0.2s ease-out both;
+}
+.hx-modal {
+  box-shadow: inset 0 2px 0 var(--hx-red), 0 32px 80px -20px rgba(0, 0, 0, 0.65);
+  animation: hx-pop 0.3s var(--hx-ease) both;
+}
+.hx-modal.is-income { box-shadow: inset 0 2px 0 var(--hx-green), 0 32px 80px -20px rgba(0, 0, 0, 0.65); }
+
+/* ---------- 15. TOAST ---------- */
+.hestia-root .hx-toast {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  padding: 0.75rem 1rem 0.75rem 1.1rem;
+  border-radius: 1rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: #F5F1F0;
+  background-color: rgba(24, 20, 21, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 20px 40px -14px rgba(0, 0, 0, 0.6);
+  animation: hx-toast-in 0.4s var(--hx-ease) both;
+}
+.hestia-root .hx-toast::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--hx-green); }
+.hestia-root .hx-toast.is-error::before { background: var(--hx-red); }
+.hestia-root .hx-toast.is-info::before { background: #60A5FA; }
+
+/* ---------- 16. GRÁFICOS ---------- */
+.hestia-root .hx-donut { box-shadow: 0 10px 24px -12px rgba(0, 0, 0, 0.35); transition: transform 0.25s var(--hx-ease); }
+.hestia-root .hx-donut-hole { background-color: var(--hx-surface); }
+.hestia-root .hx-chart-label { fill: var(--hx-text-4); font-weight: 600; }
+.hestia-root .hx-chart-axis { stroke: var(--hx-border-strong); }
+.hestia-root .hx-chart-grid { stroke: var(--hx-border); stroke-dasharray: 3 5; }
+.hestia-root .hx-hbar-track {
+  width: 100%;
+  height: 0.5rem;
+  border-radius: 9999px;
+  overflow: hidden;
+  background-color: var(--hx-surface-3);
+}
+.hestia-root .hx-hbar-fill {
+  height: 100%;
+  border-radius: 9999px;
+  transition: width 0.6s var(--hx-ease);
+}
+
+/* ---------- 17. MOVIMIENTO ---------- */
+@keyframes hx-rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+@keyframes hx-pop { from { opacity: 0; transform: translateY(14px) scale(0.97); } to { opacity: 1; transform: none; } }
+@keyframes hx-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes hx-toast-in { from { opacity: 0; transform: translateY(12px) scale(0.96); } to { opacity: 1; transform: none; } }
+.hestia-root .animate-in { animation: hx-rise 0.45s var(--hx-ease) both; }
+.hestia-root .hx-rise { animation: hx-rise 0.45s var(--hx-ease) both; animation-delay: calc(var(--i, 0) * 45ms); }
+
+@media (prefers-reduced-motion: reduce) {
+  .hestia-root *, .hestia-root *::before, .hestia-root *::after,
+  .hx-backdrop, .hx-modal {
+    animation-duration: 0.001ms !important;
+    animation-delay: 0ms !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+.hestia-root .hx-donut-label { font-size: 0.5625rem; letter-spacing: 0.12em; text-transform: uppercase; font-weight: 600; color: var(--hx-text-4); }
+.hestia-root .hx-donut-value { margin-top: 0.15rem; font-size: 0.8125rem; font-weight: 700; letter-spacing: -0.01em; line-height: 1.1; color: var(--hx-text); }
+.hestia-root .hx-stagger > .hx-rise:nth-child(1) { animation-delay: 0.06s; }
+.hestia-root .hx-stagger > .hx-rise:nth-child(2) { animation-delay: 0.10s; }
+.hestia-root .hx-stagger > .hx-rise:nth-child(3) { animation-delay: 0.14s; }
+.hestia-root .hx-stagger > .hx-rise:nth-child(4) { animation-delay: 0.18s; }
+.hestia-root .hx-stagger > .hx-rise:nth-child(5) { animation-delay: 0.22s; }
+.hestia-root .hx-stagger > .hx-rise:nth-child(6) { animation-delay: 0.26s; }
+.hestia-root .hx-stagger > .hx-rise:nth-child(7) { animation-delay: 0.30s; }
+.hestia-root .hx-stagger > .hx-rise:nth-child(n+8) { animation-delay: 0.34s; }
+
+.hestia-root.hestia-root { background-color: var(--hx-bg); color: var(--hx-text); }
+.hestia-root.dark.dark { background-color: var(--hx-bg); color: var(--hx-text); }
+`;
+
+// ============================================================================
+// COMPONENTE SELECTOR DE BOTÓN COMPLETO (DESPLIEGA AL TOCAR CUALQUIER ZONA)
+// ============================================================================
+function FullSelectPill({
+  value,
+  onChange,
+  options,
+  ariaLabel,
+  prefixLabel,
+  leadingIcon,
+  tone,
+  glassMode
+}) {
+  const selectedOpt = options.find((opt) => opt.value === value) || options[0];
+  const displayLabel = selectedOpt ? selectedOpt.label : '';
+
+  if (glassMode) {
+    return React.createElement(
+      'div',
+      { className: 'hx-glass-select' },
+      React.createElement(
+        'div',
+        { className: 'hx-select-pill-content' },
+        leadingIcon,
+        prefixLabel && React.createElement('span', { className: 'hx-glass-label' }, prefixLabel),
+        React.createElement('span', { className: 'hx-glass-value' }, displayLabel)
+      ),
+      React.createElement(ChevronDown, { size: 14, className: 'hx-caret' }),
+      React.createElement(
+        'select',
+        {
+          value: value,
+          onChange: (e) => onChange(e.target.value),
+          'aria-label': ariaLabel,
+          className: 'hx-select-pill-native'
+        },
+        options.map((opt) =>
+          React.createElement(
+            'option',
+            { key: opt.value, value: opt.value, disabled: Boolean(opt.disabled) },
+            opt.label
+          )
+        )
+      )
+    );
+  }
+
+  return React.createElement(
+    'div',
+    {
+      style: { padding: '0.55rem 0.9rem' },
+      className: `hx-select-pill ${tone === 'income' ? 'is-income' : ''}`
+    },
+    React.createElement(
+      'div',
+      { className: 'hx-select-pill-content' },
+      leadingIcon,
+      prefixLabel &&
+        React.createElement(
+          'span',
+          { className: 'text-xs font-bold text-gray-500 dark:text-gray-400' },
+          prefixLabel
+        ),
+      React.createElement(
+        'span',
+        { className: 'text-xs font-bold text-gray-900 dark:text-white' },
+        displayLabel
+      )
+    ),
+    React.createElement(
+      'span',
+      { className: 'hx-select-pill-chevron', 'aria-hidden': 'true' },
+      React.createElement(ChevronDown, { size: 14 })
+    ),
+    React.createElement(
+      'select',
+      {
+        value: value,
+        onChange: (e) => onChange(e.target.value),
+        'aria-label': ariaLabel,
+        className: 'hx-select-pill-native'
+      },
+      options.map((opt) =>
+        React.createElement(
+          'option',
+          { key: opt.value, value: opt.value, disabled: Boolean(opt.disabled) },
+          opt.label
+        )
+      )
+    )
+  );
+}
+
+// ============================================================================
 // COMPONENTE PRINCIPAL: APP
 // ============================================================================
 function App() {
@@ -709,9 +1578,9 @@ function App() {
   const [confirmDialog, setConfirmDialog] = useState(null);
   const [toast, setToast] = useState(null);
 
-  const showToast = (message, type) => {
+  const showToast = useCallback((message, type) => {
     setToast({ id: Date.now(), message: message, type: type || 'success' });
-  };
+  }, []);
 
   useEffect(() => {
     if (!toast) return;
@@ -719,7 +1588,7 @@ function App() {
     return () => clearTimeout(t);
   }, [toast]);
 
-  const requestConfirm = (opts) => {
+  const requestConfirm = useCallback((opts) => {
     setConfirmDialog({
       title: opts.title,
       message: opts.message,
@@ -727,7 +1596,7 @@ function App() {
       danger: opts.danger !== undefined ? opts.danger : true,
       onConfirm: opts.onConfirm
     });
-  };
+  }, []);
 
   // Pantalla de carga breve inicial
   useEffect(() => {
@@ -744,197 +1613,231 @@ function App() {
     }
   }, [darkMode]);
 
-  // Formateador monetario global
-  const formatMoney = (val) => {
-    const num = Number(val) || 0;
-    return `$${num.toLocaleString(undefined, {
-      minimumFractionDigits: decimals,
-      maximumFractionDigits: decimals
-    })}`;
-  };
+  // Formateador monetario global memoizado
+  const formatMoney = useCallback(
+    (val) => {
+      const num = Number(val) || 0;
+      const sign = num < 0 && Number(Math.abs(num).toFixed(decimals)) > 0 ? '-' : '';
+      return `${sign}$${Math.abs(num).toLocaleString(undefined, {
+        minimumFractionDigits: decimals,
+        maximumFractionDigits: decimals
+      })}`;
+    },
+    [decimals]
+  );
 
   // Cálculo unificado de saldo por cuenta (fondos/ajustes + ingresos - gastos)
-  const calculateAccountBalance = (accountName) => {
-    const totalFunds = funds
-      .filter((f) => f.method === accountName)
-      .reduce((acc, curr) => acc + (Number(curr.amount) || 0), 0);
-    const totalIncomes = incomes
-      .filter((i) => i.method === accountName)
-      .reduce((acc, curr) => acc + (Number(curr.amount) || 0), 0);
-    const totalExpenses = expenses
-      .filter((e) => e.method === accountName)
-      .reduce((acc, curr) => acc + (Number(curr.amount) || 0), 0);
-    return totalFunds + totalIncomes - totalExpenses;
-  };
+  const calculateAccountBalance = useCallback(
+    (accountName) => {
+      const totalFunds = funds
+        .filter((f) => f.method === accountName)
+        .reduce((acc, curr) => acc + (Number(curr.amount) || 0), 0);
+      const totalIncomes = incomes
+        .filter((i) => i.method === accountName)
+        .reduce((acc, curr) => acc + (Number(curr.amount) || 0), 0);
+      const totalExpenses = expenses
+        .filter((e) => e.method === accountName)
+        .reduce((acc, curr) => acc + (Number(curr.amount) || 0), 0);
+      return totalFunds + totalIncomes - totalExpenses;
+    },
+    [funds, incomes, expenses]
+  );
 
   // --- Handlers CRUD Gastos ---
-  const openExpenseModal = (expense) => {
+  const openExpenseModal = useCallback((expense) => {
     setExpenseToEdit(expense || null);
     setIsExpenseModalOpen(true);
-  };
+  }, []);
 
-  const closeExpenseModal = () => {
+  const closeExpenseModal = useCallback(() => {
     setExpenseToEdit(null);
     setIsExpenseModalOpen(false);
-  };
+  }, []);
 
-  const handleSaveExpense = (expenseData) => {
-    const nowIso = new Date().toISOString();
-    const nowMs = Date.now();
-    if (expenseToEdit) {
-      setExpenses((prev) =>
-        prev.map((ex) =>
-          ex.id === expenseData.id
-            ? Object.assign({}, expenseData, {
-                createdAt: ex.createdAt || nowIso,
-                updatedAt: nowIso,
-                timestamp: ex.timestamp || nowMs,
-                lastModified: nowMs
-              })
-            : ex
-        )
-      );
-      showToast('Gasto actualizado correctamente', 'success');
-    } else {
-      setExpenses((prev) => [
-        Object.assign({}, expenseData, {
-          createdAt: nowIso,
-          updatedAt: nowIso,
-          timestamp: nowMs,
-          lastModified: nowMs
-        }),
-        ...prev
-      ]);
-      showToast('Gasto registrado correctamente', 'success');
-    }
-    closeExpenseModal();
-  };
-
-  const handleDeleteExpense = (id) => {
-    requestConfirm({
-      title: 'Eliminar Gasto',
-      message:
-        '¿Desea eliminar este registro de gasto permanentemente? El saldo de la cuenta asociada se recalculará.',
-      confirmLabel: 'Eliminar',
-      danger: true,
-      onConfirm: () => {
-        setExpenses((prev) => prev.filter((ex) => ex.id !== id));
-        showToast('Gasto eliminado', 'success');
+  const handleSaveExpense = useCallback(
+    (expenseData) => {
+      const nowIso = new Date().toISOString();
+      const nowMs = Date.now();
+      if (expenseToEdit) {
+        setExpenses((prev) =>
+          prev.map((ex) =>
+            ex.id === expenseData.id
+              ? Object.assign({}, expenseData, {
+                  createdAt: ex.createdAt || nowIso,
+                  updatedAt: nowIso,
+                  timestamp: ex.timestamp || nowMs,
+                  lastModified: nowMs
+                })
+              : ex
+          )
+        );
+        showToast('Gasto actualizado correctamente', 'success');
+      } else {
+        setExpenses((prev) => [
+          Object.assign({}, expenseData, {
+            createdAt: nowIso,
+            updatedAt: nowIso,
+            timestamp: nowMs,
+            lastModified: nowMs
+          }),
+          ...prev
+        ]);
+        showToast('Gasto registrado correctamente', 'success');
       }
-    });
-  };
+      closeExpenseModal();
+    },
+    [expenseToEdit, setExpenses, showToast, closeExpenseModal]
+  );
+
+  const handleDeleteExpense = useCallback(
+    (id) => {
+      requestConfirm({
+        title: 'Eliminar Gasto',
+        message:
+          '¿Desea eliminar este registro de gasto permanentemente? El saldo de la cuenta asociada se recalculará.',
+        confirmLabel: 'Eliminar',
+        danger: true,
+        onConfirm: () => {
+          setExpenses((prev) => prev.filter((ex) => ex.id !== id));
+          showToast('Gasto eliminado', 'success');
+        }
+      });
+    },
+    [requestConfirm, setExpenses, showToast]
+  );
 
   // --- Handlers CRUD Ingresos ---
-  const openIncomeModal = (income) => {
+  const openIncomeModal = useCallback((income) => {
     setIncomeToEdit(income || null);
     setIsIncomeModalOpen(true);
-  };
+  }, []);
 
-  const closeIncomeModal = () => {
+  const closeIncomeModal = useCallback(() => {
     setIncomeToEdit(null);
     setIsIncomeModalOpen(false);
-  };
+  }, []);
 
-  const handleSaveIncome = (incomeData) => {
-    const nowIso = new Date().toISOString();
-    const nowMs = Date.now();
-    if (incomeToEdit) {
-      setIncomes((prev) =>
-        prev.map((inc) =>
-          inc.id === incomeData.id
-            ? Object.assign({}, incomeData, {
-                createdAt: inc.createdAt || nowIso,
-                updatedAt: nowIso,
-                timestamp: inc.timestamp || nowMs,
-                lastModified: nowMs
-              })
-            : inc
-        )
-      );
-      showToast(`Ingreso actualizado en cuenta ${incomeData.method}`, 'success');
-    } else {
-      setIncomes((prev) => [
-        Object.assign({}, incomeData, {
-          createdAt: nowIso,
-          updatedAt: nowIso,
-          timestamp: nowMs,
-          lastModified: nowMs
-        }),
-        ...prev
-      ]);
-      showToast(`Ingreso sumado a ${incomeData.method}`, 'success');
-    }
-    closeIncomeModal();
-  };
-
-  const handleDeleteIncome = (id) => {
-    requestConfirm({
-      title: 'Eliminar Ingreso',
-      message:
-        '¿Desea eliminar este registro de ingreso permanentemente? El saldo de la cuenta asociada se ajustará.',
-      confirmLabel: 'Eliminar',
-      danger: true,
-      onConfirm: () => {
-        setIncomes((prev) => prev.filter((inc) => inc.id !== id));
-        showToast('Ingreso eliminado', 'success');
+  const handleSaveIncome = useCallback(
+    (incomeData) => {
+      const nowIso = new Date().toISOString();
+      const nowMs = Date.now();
+      if (incomeToEdit) {
+        setIncomes((prev) =>
+          prev.map((inc) =>
+            inc.id === incomeData.id
+              ? Object.assign({}, incomeData, {
+                  createdAt: inc.createdAt || nowIso,
+                  updatedAt: nowIso,
+                  timestamp: inc.timestamp || nowMs,
+                  lastModified: nowMs
+                })
+              : inc
+          )
+        );
+        showToast(`Ingreso actualizado en cuenta ${incomeData.method}`, 'success');
+      } else {
+        setIncomes((prev) => [
+          Object.assign({}, incomeData, {
+            createdAt: nowIso,
+            updatedAt: nowIso,
+            timestamp: nowMs,
+            lastModified: nowMs
+          }),
+          ...prev
+        ]);
+        showToast(`Ingreso sumado a ${incomeData.method}`, 'success');
       }
-    });
-  };
+      closeIncomeModal();
+    },
+    [incomeToEdit, setIncomes, showToast, closeIncomeModal]
+  );
+
+  const handleDeleteIncome = useCallback(
+    (id) => {
+      requestConfirm({
+        title: 'Eliminar Ingreso',
+        message:
+          '¿Desea eliminar este registro de ingreso permanentemente? El saldo de la cuenta asociada se ajustará.',
+        confirmLabel: 'Eliminar',
+        danger: true,
+        onConfirm: () => {
+          setIncomes((prev) => prev.filter((inc) => inc.id !== id));
+          showToast('Ingreso eliminado', 'success');
+        }
+      });
+    },
+    [requestConfirm, setIncomes, showToast]
+  );
 
   // --- Importación segura de perfil JSON ---
-  const handleImportProfileData = (importedData) => {
-    const migratedMethods =
-      Array.isArray(importedData.methods) && importedData.methods.length > 0
-        ? importedData.methods
-        : DEFAULT_METHODS;
+  const handleImportProfileData = useCallback(
+    (importedData) => {
+      const migratedMethods =
+        Array.isArray(importedData.methods) && importedData.methods.length > 0
+          ? importedData.methods
+          : DEFAULT_METHODS;
 
-    const migratedCategories =
-      Array.isArray(importedData.categories) && importedData.categories.length > 0
-        ? importedData.categories
-        : DEFAULT_CATEGORIES;
+      const migratedCategories =
+        Array.isArray(importedData.categories) && importedData.categories.length > 0
+          ? importedData.categories
+          : DEFAULT_CATEGORIES;
 
-    const migratedResponsibles =
-      Array.isArray(importedData.responsibles) && importedData.responsibles.length > 0
-        ? importedData.responsibles
-        : DEFAULT_RESPONSIBLES;
+      const migratedResponsibles =
+        Array.isArray(importedData.responsibles) && importedData.responsibles.length > 0
+          ? importedData.responsibles
+          : DEFAULT_RESPONSIBLES;
 
-    const migratedSources = migrateIncomeSources(importedData.incomeSources, migratedMethods);
+      const migratedSources = migrateIncomeSources(importedData.incomeSources, migratedMethods);
 
-    const migratedIncomes = Array.isArray(importedData.incomes)
-      ? importedData.incomes.map((item) => migrateTransactionRecord(item, 'income'))
-      : [];
+      const migratedIncomes = Array.isArray(importedData.incomes)
+        ? importedData.incomes.map((item) => migrateTransactionRecord(item, 'income'))
+        : [];
 
-    const migratedExpenses = Array.isArray(importedData.expenses)
-      ? importedData.expenses.map((item) => migrateTransactionRecord(item, 'expense'))
-      : [];
+      const migratedExpenses = Array.isArray(importedData.expenses)
+        ? importedData.expenses.map((item) => migrateTransactionRecord(item, 'expense'))
+        : [];
 
-    const migratedFunds = Array.isArray(importedData.funds) ? importedData.funds : [];
+      const migratedFunds = Array.isArray(importedData.funds) ? importedData.funds : [];
 
-    setMethods(migratedMethods);
-    setCategories(migratedCategories);
-    setResponsibles(migratedResponsibles);
-    setIncomeSources(migratedSources);
-    setIncomes(migratedIncomes);
-    setExpenses(migratedExpenses);
-    setFunds(migratedFunds);
+      setMethods(migratedMethods);
+      setCategories(migratedCategories);
+      setResponsibles(migratedResponsibles);
+      setIncomeSources(migratedSources);
+      setIncomes(migratedIncomes);
+      setExpenses(migratedExpenses);
+      setFunds(migratedFunds);
 
-    if (importedData.preferences) {
-      if (typeof importedData.preferences.darkMode === 'boolean') {
-        setDarkMode(importedData.preferences.darkMode);
+      if (importedData.preferences) {
+        if (typeof importedData.preferences.darkMode === 'boolean') {
+          setDarkMode(importedData.preferences.darkMode);
+        }
+        if (typeof importedData.preferences.decimals === 'number') {
+          setDecimals(importedData.preferences.decimals);
+        }
+        if (typeof importedData.preferences.appScale === 'number') {
+          setAppScale(importedData.preferences.appScale);
+        }
       }
-      if (typeof importedData.preferences.decimals === 'number') {
-        setDecimals(importedData.preferences.decimals);
-      }
-      if (typeof importedData.preferences.appScale === 'number') {
-        setAppScale(importedData.preferences.appScale);
-      }
-    }
 
-    showToast('Perfil restaurado con éxito', 'success');
-  };
+      showToast('Perfil restaurado con éxito', 'success');
+    },
+    [
+      setMethods,
+      setCategories,
+      setResponsibles,
+      setIncomeSources,
+      setIncomes,
+      setExpenses,
+      setFunds,
+      setDarkMode,
+      setDecimals,
+      setAppScale,
+      showToast
+    ]
+  );
 
   // --- Borrado completo y restablecimiento de perfil ---
-  const handleResetProfile = () => {
+  const handleResetProfile = useCallback(() => {
     try {
       const keysToClear = [
         'hestia_expenses',
@@ -965,7 +1868,38 @@ function App() {
     setAppScale(16);
     setActiveTab('inicio');
     showToast('Perfil borrado y restablecido de fábrica', 'success');
-  };
+  }, [
+    setMethods,
+    setCategories,
+    setResponsibles,
+    setIncomeSources,
+    setIncomes,
+    setExpenses,
+    setFunds,
+    setDarkMode,
+    setDecimals,
+    setAppScale,
+    showToast
+  ]);
+
+  const globalTotalCapital = useMemo(
+    () => methods.reduce((acc, m) => acc + calculateAccountBalance(m), 0),
+    [methods, calculateAccountBalance]
+  );
+
+  const appStateSnapshot = useMemo(
+    () => ({
+      methods: methods,
+      incomeSources: incomeSources,
+      categories: categories,
+      responsibles: responsibles,
+      incomes: incomes,
+      expenses: expenses,
+      funds: funds,
+      preferences: { darkMode: darkMode, decimals: decimals, appScale: appScale }
+    }),
+    [methods, incomeSources, categories, responsibles, incomes, expenses, funds, darkMode, decimals, appScale]
+  );
 
   if (isLoading) return React.createElement(LoadingScreen, null);
 
@@ -981,19 +1915,17 @@ function App() {
     }
   ];
 
-  const globalTotalCapital = methods.reduce((acc, m) => acc + calculateAccountBalance(m), 0);
-
   return React.createElement(
     'div',
     {
       className: `${
         darkMode ? 'dark' : ''
-      } min-h-screen w-full bg-gray-100 text-gray-900 dark:bg-gray-950 dark:text-gray-100 font-sans transition-colors duration-300`
+      } hestia-root min-h-screen w-full bg-gray-100 text-gray-900 dark:bg-gray-950 dark:text-gray-100 font-sans transition-colors duration-300`
     },
     React.createElement(
       'style',
       null,
-      `:root { font-size: ${appScale}px; } ${OFFLINE_EXTRA_CSS}`
+      `:root { font-size: ${appScale}px; } ${OFFLINE_EXTRA_CSS} ${HESTIA_DESIGN_CSS}`
     ),
 
     // ========================================================================
@@ -1003,13 +1935,12 @@ function App() {
       'aside',
       {
         className:
-          'hestia-sidebar hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 lg:left-0 bg-white dark:bg-gray-900 border-r border-gray-200 dark:border-gray-800 z-30 select-none'
+          'hestia-sidebar hx-sidebar hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 lg:left-0 bg-white dark:bg-gray-900 border-r border-gray-200 dark:border-gray-800 z-30 select-none'
       },
-      // Marca / Cabecera Sidebar
       React.createElement(
         'div',
         {
-          className: 'flex items-center justify-center px-6 py-5 bg-[#E32636] text-white shadow-md'
+          className: 'hx-brand-bar flex items-center justify-center px-6 py-5 bg-[#E32636] text-white shadow-md'
         },
         !logoHeaderError
           ? React.createElement('img', {
@@ -1037,7 +1968,6 @@ function App() {
             )
       ),
 
-      // Navegación Vertical
       React.createElement(
         'nav',
         { className: 'flex-1 px-3 py-6 space-y-1.5 overflow-y-auto' },
@@ -1048,67 +1978,41 @@ function App() {
             {
               key: item.id,
               onClick: () => setActiveTab(item.id),
-              className: `w-full flex items-center gap-3.5 px-4 py-3.5 rounded-2xl font-bold text-sm transition-all duration-200 ${
-                isActive
-                  ? 'bg-[#E32636] text-white shadow-lg'
-                  : 'text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-gray-900 dark:hover:text-white'
-              }`
+              'aria-current': isActive ? 'page' : undefined,
+              className: `hx-nav-item ${isActive ? 'is-active' : ''}`
             },
-            React.createElement(
-              'span',
-              { className: isActive ? 'text-white' : 'text-gray-400 dark:text-gray-500' },
-              item.icon
-            ),
+            React.createElement('span', { className: 'hx-nav-icon' }, item.icon),
             React.createElement('span', null, item.label)
           );
         })
       ),
 
-      // Resumen rápido en Sidebar
       React.createElement(
         'div',
-        {
-          className:
-            'p-4 m-3 rounded-2xl bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700'
-        },
+        { className: 'hx-ember-card' },
+        React.createElement(Banknote, { className: 'hx-mark', size: 88 }),
+        React.createElement('p', { className: 'hx-ember-label' }, 'Capital Total'),
         React.createElement(
           'p',
-          { className: 'text-[10px] font-black uppercase tracking-widest text-gray-400 mb-1' },
-          'Capital Total'
-        ),
-        React.createElement(
-          'p',
-          {
-            className: `text-lg font-black truncate ${
-              globalTotalCapital >= 0 ? 'text-green-500' : 'text-[#E32636]'
-            }`
-          },
+          { className: `hx-ember-value ${globalTotalCapital >= 0 ? 'is-pos' : 'is-neg'}` },
           formatMoney(globalTotalCapital)
         ),
-        React.createElement(
-          'div',
-          {
-            className:
-              'mt-3 pt-2.5 border-t border-gray-200 dark:border-gray-700 flex items-center justify-between text-[10px] text-gray-400 font-bold'
-          },
-          React.createElement('span', null, `v${APP_VERSION}`)
-        )
+        React.createElement('div', { className: 'hx-ember-foot' }, `v${APP_VERSION}`)
       )
     ),
 
     // ========================================================================
-    // CONTENEDOR PRINCIPAL DERECHO (CON DESPLAZAMIENTO INDEPENDIENTE)
+    // CONTENEDOR PRINCIPAL DERECHO
     // ========================================================================
     React.createElement(
       'div',
       { className: 'hestia-main-shell flex-1 flex flex-col min-h-screen lg:pl-64' },
 
-      // Cabecera superior con Logo para pantallas no anchas (< lg)
       React.createElement(
         'header',
         {
           className:
-            'hestia-mobile-header lg:hidden flex justify-between items-center p-4 bg-[#E32636] text-white shadow-md sticky top-0 z-20'
+            'hestia-mobile-header hx-brand-bar lg:hidden flex justify-between items-center p-4 bg-[#E32636] text-white shadow-md sticky top-0 z-20'
         },
         React.createElement('div', { className: 'w-9' }),
         React.createElement(
@@ -1126,7 +2030,6 @@ function App() {
         React.createElement('div', { className: 'w-9' })
       ),
 
-      // Área principal de contenido con desplazamiento independiente
       React.createElement(
         'main',
         { className: 'flex-1 overflow-y-auto pb-24 lg:pb-10 p-4 md:p-6 lg:p-8' },
@@ -1150,6 +2053,7 @@ function App() {
             React.createElement(TabHistorial, {
               incomes: incomes,
               expenses: expenses,
+              funds: funds,
               incomeSources: incomeSources,
               categories: categories,
               methods: methods,
@@ -1188,16 +2092,7 @@ function App() {
               appScale: appScale,
               setAppScale: setAppScale,
               setShowAbout: setShowAbout,
-              appState: {
-                methods: methods,
-                incomeSources: incomeSources,
-                categories: categories,
-                responsibles: responsibles,
-                incomes: incomes,
-                expenses: expenses,
-                funds: funds,
-                preferences: { darkMode: darkMode, decimals: decimals, appScale: appScale }
-              },
+              appState: appStateSnapshot,
               onImportProfile: handleImportProfileData,
               onResetProfile: handleResetProfile,
               requestConfirm: requestConfirm,
@@ -1206,12 +2101,11 @@ function App() {
         )
       ),
 
-      // Navegación Inferior para pantallas no anchas (< lg)
       React.createElement(
         'nav',
         {
           className:
-            'hestia-mobile-nav lg:hidden fixed bottom-0 inset-x-0 bg-white dark:bg-gray-900 border-t border-gray-200 dark:border-gray-800 flex justify-around items-center p-2 z-20 shadow-[0_-4px_12px_rgba(0,0,0,0.15)] pb-safe'
+            'hestia-mobile-nav hx-mobile-nav lg:hidden fixed bottom-0 inset-x-0 bg-white dark:bg-gray-900 border-t border-gray-200 dark:border-gray-800 flex justify-around items-center p-2 z-20 pb-safe'
         },
         navItems.map((item) =>
           React.createElement(NavItem, {
@@ -1337,14 +2231,15 @@ function App() {
         React.createElement(
           'div',
           {
-            className: `flex items-center gap-2.5 px-4 py-3 rounded-2xl shadow-2xl text-sm font-bold text-white ${
-              toast.type === 'error'
-                ? 'bg-red-600'
-                : 'bg-gray-900 dark:bg-gray-800 border border-gray-700'
+            role: toast.type === 'error' ? 'alert' : 'status',
+            className: `hx-toast ${
+              toast.type === 'error' ? 'is-error' : toast.type === 'info' ? 'is-info' : 'is-ok'
             }`
           },
           toast.type === 'error'
             ? React.createElement(AlertTriangle, { size: 18, className: 'text-white' })
+            : toast.type === 'info'
+            ? React.createElement(Info, { size: 18, className: 'text-blue-400' })
             : React.createElement(Check, { size: 18, className: 'text-green-400' }),
           React.createElement('span', null, toast.message)
         )
@@ -1361,23 +2256,29 @@ function LoadingScreen() {
     'div',
     {
       className:
-        'min-h-screen bg-[#E32636] flex flex-col items-center justify-center text-white w-full'
+        'hx-loading min-h-screen bg-[#E32636] flex flex-col items-center justify-center text-white w-full'
     },
     React.createElement(
       'div',
-      {
-        style: { width: '3.5rem', height: '3.5rem' },
-        className:
-          'w-14 h-14 mb-4 bg-white rounded-2xl flex items-center justify-center shadow-xl animate-pulse overflow-hidden p-1.5'
-      },
-      !logoError
-        ? React.createElement('img', {
-            src: 'logocarga.png',
-            alt: 'Logo Carga',
-            onError: () => setLogoError(true),
-            className: 'w-full h-full object-contain'
-          })
-        : React.createElement('span', { className: 'text-[#E32636] text-3xl font-black' }, 'H')
+      { className: 'hx-loading-logo' },
+      React.createElement('span', { className: 'hx-ring' }),
+      React.createElement('span', { className: 'hx-ring is-2' }),
+      React.createElement(
+        'div',
+        {
+          style: { width: '3.5rem', height: '3.5rem' },
+          className:
+            'w-14 h-14 bg-white rounded-2xl flex items-center justify-center shadow-xl animate-pulse overflow-hidden p-1.5'
+        },
+        !logoError
+          ? React.createElement('img', {
+              src: 'logocarga.png',
+              alt: 'Logo Carga',
+              onError: () => setLogoError(true),
+              className: 'w-full h-full object-contain'
+            })
+          : React.createElement('span', { className: 'text-[#E32636] text-3xl font-black' }, 'H')
+      )
     ),
     React.createElement('h1', { className: 'text-2xl font-black tracking-widest mb-6' }, 'HESTIA'),
     React.createElement(
@@ -1388,7 +2289,17 @@ function LoadingScreen() {
     React.createElement(
       'style',
       null,
-      '@keyframes loading { 0% { width: 0%; } 100% { width: 100%; } } .animate-loading { animation: loading 0.9s ease-in-out forwards; }'
+      '@keyframes loading { 0% { width: 0%; } 100% { width: 100%; } } .animate-loading { animation: loading 0.9s ease-in-out forwards; } ' +
+        '.hx-loading { position: relative; overflow: hidden; } ' +
+        '.hx-loading::before { content: ""; position: absolute; inset: -20%; background: radial-gradient(55% 45% at 50% 40%, rgba(255,255,255,0.10), transparent 68%); animation: hx-breathe 2.4s ease-in-out infinite; pointer-events: none; } ' +
+        '.hx-loading::after { content: ""; position: absolute; inset: 0; background: radial-gradient(120% 80% at 50% 110%, rgba(110,8,20,0.28), transparent 60%); pointer-events: none; } ' +
+        '.hx-loading > * { position: relative; z-index: 1; } ' +
+        '.hx-loading-logo { position: relative; display: grid; place-items: center; margin-bottom: 1rem; } ' +
+        '.hx-ring { position: absolute; inset: 0; border-radius: 1rem; border: 2px solid rgba(255,255,255,0.55); animation: hx-ring 2.1s cubic-bezier(0.2,0.6,0.3,1) infinite; pointer-events: none; } ' +
+        '.hx-ring.is-2 { animation-delay: 0.8s; } ' +
+        '@keyframes hx-ring { 0% { transform: scale(1); opacity: 0.75; } 100% { transform: scale(2.1); opacity: 0; } } ' +
+        '@keyframes hx-breathe { 0%, 100% { opacity: 0.65; transform: scale(1); } 50% { opacity: 1; transform: scale(1.08); } } ' +
+        '@media (prefers-reduced-motion: reduce) { .hx-loading::before, .hx-ring { animation: none; } }'
     )
   );
 }
@@ -1398,18 +2309,78 @@ function NavItem({ icon, label, isActive, onClick }) {
     'button',
     {
       onClick: onClick,
-      className: `flex flex-col items-center p-2 transition-all duration-200 ${
-        isActive ? 'text-[#E32636] scale-105' : 'text-gray-400 hover:text-gray-600 dark:text-gray-500'
-      }`
+      'aria-current': isActive ? 'page' : undefined,
+      className: `hx-tab ${isActive ? 'is-active' : ''}`
     },
-    icon,
-    React.createElement('span', { className: 'text-[10px] mt-1 font-bold' }, label)
+    React.createElement('span', { className: 'hx-tab-icon' }, icon),
+    React.createElement('span', null, label)
   );
 }
 
 // ============================================================================
-// MÓDULO 2: VISTA INICIO (DASHBOARD DUAL CON FILTRADO JERÁRQUICO)
+// MÓDULO 2: VISTA INICIO (ACOPLAMIENTO DINÁMICO Y ESTADO VACÍO COMPACTO)
 // ============================================================================
+function TxRow({ item, kind, group, prefix, formatMoney, onEdit, onDelete, inset }) {
+  const isIncome = kind === 'income';
+  const tone = isIncome ? 'is-income' : 'is-expense';
+  const initial = (String(group || item.description || '?').trim().charAt(0) || '?').toUpperCase();
+  const editLabel = isIncome ? 'Editar ingreso' : 'Editar gasto';
+  const deleteLabel = isIncome ? 'Eliminar ingreso' : 'Eliminar gasto';
+
+  return React.createElement(
+    'div',
+    { className: `hx-row hx-rise${inset ? ' is-inset' : ''}` },
+    React.createElement('div', { className: `hx-avatar ${tone}`, 'aria-hidden': 'true' }, initial),
+    React.createElement(
+      'div',
+      { className: 'hx-row-main' },
+      React.createElement('p', { className: 'hx-row-title', title: item.description }, item.description),
+      React.createElement(
+        'p',
+        { className: 'hx-row-meta' },
+        `${item.date} • `,
+        React.createElement('span', { className: tone }, `${prefix || ''}${group}`),
+        ` • ${item.method}`
+      )
+    ),
+    React.createElement(
+      'div',
+      { className: 'hx-row-end' },
+      React.createElement(
+        'span',
+        { className: `hx-amount ${tone}` },
+        `${isIncome ? '+' : '-'}${formatMoney(item.amount)}`
+      ),
+      React.createElement(
+        'div',
+        { className: 'hx-row-actions' },
+        React.createElement(
+          'button',
+          {
+            type: 'button',
+            onClick: () => onEdit(item),
+            title: editLabel,
+            'aria-label': editLabel,
+            className: 'hx-icon-btn'
+          },
+          React.createElement(Edit2, { size: 14 })
+        ),
+        React.createElement(
+          'button',
+          {
+            type: 'button',
+            onClick: () => onDelete(item.id),
+            title: deleteLabel,
+            'aria-label': deleteLabel,
+            className: 'hx-icon-btn is-danger'
+          },
+          React.createElement(Trash2, { size: 14 })
+        )
+      )
+    )
+  );
+}
+
 function filterAndSortDashboardList(items, filterMode) {
   let list = [...items];
   if (filterMode === '7days') {
@@ -1435,6 +2406,12 @@ function filterAndSortDashboardList(items, filterMode) {
   return list.slice(0, 15);
 }
 
+const DASHBOARD_FILTER_OPTIONS = [
+  { value: '7days', label: 'Recientes (7 días)' },
+  { value: 'added', label: 'Últimos agregados' },
+  { value: 'edited', label: 'Últimos editados' }
+];
+
 function TabInicio({
   incomes,
   expenses,
@@ -1446,7 +2423,7 @@ function TabInicio({
   onDeleteExpense,
   onAddNewExpense
 }) {
-  // Filtro Global (Superior) e Individuales (por columna), iniciados en '7days'
+  // Filtro Global (Superior) e Individuales (por columna)
   const [globalFilter, setGlobalFilter] = useState('7days');
   const [incomeFilter, setIncomeFilter] = useState('7days');
   const [expenseFilter, setExpenseFilter] = useState('7days');
@@ -1467,6 +2444,16 @@ function TabInicio({
     setGlobalFilter(val === incomeFilter ? val : 'custom');
   };
 
+  const globalFilterOptions = useMemo(() => {
+    if (globalFilter === 'custom') {
+      return [
+        ...DASHBOARD_FILTER_OPTIONS,
+        { value: 'custom', label: 'Personalizado (por columna)', disabled: true }
+      ];
+    }
+    return DASHBOARD_FILTER_OPTIONS;
+  }, [globalFilter]);
+
   const displayedIncomes = useMemo(
     () => filterAndSortDashboardList(incomes, incomeFilter),
     [incomes, incomeFilter]
@@ -1477,78 +2464,54 @@ function TabInicio({
     [expenses, expenseFilter]
   );
 
-  const totalDisplayedIncomes = displayedIncomes.reduce((acc, i) => acc + i.amount, 0);
-  const totalDisplayedExpenses = displayedExpenses.reduce((acc, e) => acc + e.amount, 0);
+  const totalDisplayedIncomes = useMemo(
+    () => displayedIncomes.reduce((acc, i) => acc + i.amount, 0),
+    [displayedIncomes]
+  );
+
+  const totalDisplayedExpenses = useMemo(
+    () => displayedExpenses.reduce((acc, e) => acc + e.amount, 0),
+    [displayedExpenses]
+  );
 
   return React.createElement(
     'div',
     { className: 'space-y-6 animate-in fade-in duration-300' },
 
-    // Cabecera de Vista con Filtro Global Sincronizado
+    // Cabecera compacta de Inicio con Filtro Global desplegable en todo el botón
     React.createElement(
       'div',
       {
         className:
-          'flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white dark:bg-gray-900 p-4 md:p-5 rounded-3xl border border-gray-200 dark:border-gray-800 shadow-sm'
+          'flex flex-wrap items-center justify-between gap-4 bg-white dark:bg-gray-900 px-4 py-4 sm:px-5 rounded-3xl border border-gray-200 dark:border-gray-800 hx-card'
       },
       React.createElement(
         'div',
         null,
         React.createElement(
           'h2',
-          { className: 'text-xl md:text-2xl font-black text-gray-900 dark:text-white tracking-tight' },
+          { className: 'text-lg sm:text-xl font-black text-gray-900 dark:text-white leading-tight' },
           'Panel Principal'
         ),
         React.createElement(
           'p',
           { className: 'text-xs text-gray-500 dark:text-gray-400 mt-0.5' },
-          'Resumen sincronizado de entradas y salidas'
+          'Registro rápido y movimientos recientes'
         )
       ),
 
-      // Selector Global
-      React.createElement(
-        'div',
-        {
-          className:
-            'flex items-center gap-2.5 bg-gray-100 dark:bg-gray-800 px-3.5 py-2.5 rounded-2xl border border-gray-200 dark:border-gray-700'
-        },
-        React.createElement(Filter, { size: 16, className: 'text-[#E32636]' }),
-        React.createElement(
-          'span',
-          { className: 'text-xs font-bold text-gray-500 dark:text-gray-400 whitespace-nowrap' },
-          'Filtro Global:'
-        ),
-        React.createElement(
-          'div',
-          { className: 'relative' },
-          React.createElement(
-            'select',
-            {
-              value: globalFilter,
-              onChange: (e) => handleGlobalFilterChange(e.target.value),
-              className:
-                'appearance-none bg-transparent font-black text-xs sm:text-sm text-gray-800 dark:text-white pr-6 outline-none cursor-pointer'
-            },
-            React.createElement('option', { value: '7days', className: 'text-gray-900' }, 'Recientes (7 días)'),
-            React.createElement('option', { value: 'added', className: 'text-gray-900' }, 'Últimos agregados'),
-            React.createElement('option', { value: 'edited', className: 'text-gray-900' }, 'Últimos editados'),
-            globalFilter === 'custom' &&
-              React.createElement(
-                'option',
-                { value: 'custom', disabled: true, className: 'text-gray-500' },
-                'Personalizado (por columna)'
-              )
-          ),
-          React.createElement(ChevronDown, {
-            size: 14,
-            className: 'absolute right-0 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none'
-          })
-        )
-      )
+      React.createElement(FullSelectPill, {
+        value: globalFilter,
+        onChange: handleGlobalFilterChange,
+        options: globalFilterOptions,
+        ariaLabel: 'Filtro global de inicio',
+        prefixLabel: 'Filtro:',
+        leadingIcon: React.createElement(Filter, { size: 15, className: 'text-[#E32636]' }),
+        tone: 'expense'
+      })
     ),
 
-    // Distribución Dual en Dos Columnas Paralelas (grid-cols-1 lg:grid-cols-2)
+    // Distribución Dual Acoplada al Contenido Real con separación clara entre columnas
     React.createElement(
       'div',
       { className: 'grid grid-cols-1 lg:grid-cols-2 gap-6 items-start' },
@@ -1560,9 +2523,8 @@ function TabInicio({
         'section',
         {
           className:
-            'bg-white dark:bg-gray-900 rounded-3xl p-5 shadow-sm border border-gray-200 dark:border-gray-800 flex flex-col min-h-[420px]'
+            'bg-white dark:bg-gray-900 rounded-3xl p-4 sm:p-5 shadow-sm border border-gray-200 dark:border-gray-800 flex flex-col hx-card'
         },
-        // Encabezado de columna Ingresos
         React.createElement(
           'div',
           {
@@ -1598,34 +2560,15 @@ function TabInicio({
 
           React.createElement(
             'div',
-            { className: 'flex items-center gap-2 ml-auto' },
-            // Filtro Individual Ingresos
-            React.createElement(
-              'div',
-              {
-                className:
-                  'relative bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl px-2.5 py-1.5'
-              },
-              React.createElement(
-                'select',
-                {
-                  value: incomeFilter,
-                  onChange: (e) => handleIncomeFilterChange(e.target.value),
-                  'aria-label': 'Filtrar ingresos',
-                  className:
-                    'appearance-none bg-transparent text-xs font-bold text-gray-700 dark:text-gray-200 pr-5 outline-none cursor-pointer'
-                },
-                React.createElement('option', { value: '7days', className: 'text-gray-900' }, 'Recientes (7 días)'),
-                React.createElement('option', { value: 'added', className: 'text-gray-900' }, 'Últimos agregados'),
-                React.createElement('option', { value: 'edited', className: 'text-gray-900' }, 'Últimos editados')
-              ),
-              React.createElement(ChevronDown, {
-                size: 13,
-                className: 'absolute right-1.5 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none'
-              })
-            ),
+            { className: 'flex flex-wrap items-center gap-2.5 ml-auto' },
+            React.createElement(FullSelectPill, {
+              value: incomeFilter,
+              onChange: handleIncomeFilterChange,
+              options: DASHBOARD_FILTER_OPTIONS,
+              ariaLabel: 'Filtrar ingresos',
+              tone: 'income'
+            }),
 
-            // Botón Primario + Agregar Ingreso
             React.createElement(
               'button',
               {
@@ -1639,83 +2582,28 @@ function TabInicio({
           )
         ),
 
-        // Listado de Ingresos
+        // Listado con espaciado entre resultados o Estado Vacío Compacto
         displayedIncomes.length === 0
           ? React.createElement(
               'div',
-              {
-                className:
-                  'flex-1 flex flex-col items-center justify-center text-gray-400 py-12 opacity-60'
-              },
-              React.createElement(Check, { size: 42, className: 'mb-2 text-green-500' }),
-              React.createElement('p', { className: 'text-sm font-medium' }, 'Sin ingresos para este filtro.')
+              { className: 'hx-empty-compact', role: 'status' },
+              React.createElement('span', { className: 'hx-empty-dot is-income', 'aria-hidden': 'true' }),
+              React.createElement('span', null, 'sin ingresos para este filtro')
             )
           : React.createElement(
               'div',
-              { className: 'space-y-2.5' },
+              { className: 'flex flex-col gap-3 hx-stagger' },
               displayedIncomes.map((inc) =>
-                React.createElement(
-                  'div',
-                  {
-                    key: inc.id,
-                    className:
-                      'flex justify-between items-center p-3.5 bg-gray-50 dark:bg-gray-800 rounded-2xl border border-gray-100 dark:border-gray-700 hover:shadow-md transition-all'
-                  },
-                  React.createElement(
-                    'div',
-                    { className: 'flex-1 overflow-hidden pr-3' },
-                    React.createElement(
-                      'p',
-                      { className: 'font-bold text-sm text-gray-800 dark:text-gray-100 truncate' },
-                      inc.description
-                    ),
-                    React.createElement(
-                      'p',
-                      { className: 'text-[11px] text-gray-500 dark:text-gray-400 mt-0.5 font-medium' },
-                      `${inc.date} • `,
-                      React.createElement(
-                        'span',
-                        { className: 'text-green-500 font-bold' },
-                        `Fuente: ${inc.source}`
-                      ),
-                      ` • ${inc.method}`
-                    )
-                  ),
-
-                  React.createElement(
-                    'div',
-                    { className: 'flex items-center gap-3 shrink-0' },
-                    React.createElement(
-                      'span',
-                      { className: 'font-black text-green-500 whitespace-nowrap' },
-                      `+${formatMoney(inc.amount)}`
-                    ),
-                    React.createElement(
-                      'div',
-                      { className: 'flex gap-1' },
-                      React.createElement(
-                        'button',
-                        {
-                          onClick: () => onEditIncome(inc),
-                          title: 'Editar ingreso',
-                          className:
-                            'p-1.5 text-gray-400 hover:text-blue-500 bg-white dark:bg-gray-900 rounded-lg shadow-sm border border-gray-100 dark:border-gray-700 transition-colors'
-                        },
-                        React.createElement(Edit2, { size: 14 })
-                      ),
-                      React.createElement(
-                        'button',
-                        {
-                          onClick: () => onDeleteIncome(inc.id),
-                          title: 'Eliminar ingreso',
-                          className:
-                            'p-1.5 text-gray-400 hover:text-[#E32636] bg-white dark:bg-gray-900 rounded-lg shadow-sm border border-gray-100 dark:border-gray-700 transition-colors'
-                        },
-                        React.createElement(Trash2, { size: 14 })
-                      )
-                    )
-                  )
-                )
+                React.createElement(TxRow, {
+                  key: inc.id,
+                  item: inc,
+                  kind: 'income',
+                  group: inc.source,
+                  prefix: 'Fuente: ',
+                  formatMoney: formatMoney,
+                  onEdit: onEditIncome,
+                  onDelete: onDeleteIncome
+                })
               )
             )
       ),
@@ -1727,9 +2615,8 @@ function TabInicio({
         'section',
         {
           className:
-            'bg-white dark:bg-gray-900 rounded-3xl p-5 shadow-sm border border-gray-200 dark:border-gray-800 flex flex-col min-h-[420px]'
+            'bg-white dark:bg-gray-900 rounded-3xl p-4 sm:p-5 shadow-sm border border-gray-200 dark:border-gray-800 flex flex-col hx-card'
         },
-        // Encabezado de columna Gastos
         React.createElement(
           'div',
           {
@@ -1765,34 +2652,15 @@ function TabInicio({
 
           React.createElement(
             'div',
-            { className: 'flex items-center gap-2 ml-auto' },
-            // Filtro Individual Gastos
-            React.createElement(
-              'div',
-              {
-                className:
-                  'relative bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl px-2.5 py-1.5'
-              },
-              React.createElement(
-                'select',
-                {
-                  value: expenseFilter,
-                  onChange: (e) => handleExpenseFilterChange(e.target.value),
-                  'aria-label': 'Filtrar gastos',
-                  className:
-                    'appearance-none bg-transparent text-xs font-bold text-gray-700 dark:text-gray-200 pr-5 outline-none cursor-pointer'
-                },
-                React.createElement('option', { value: '7days', className: 'text-gray-900' }, 'Recientes (7 días)'),
-                React.createElement('option', { value: 'added', className: 'text-gray-900' }, 'Últimos agregados'),
-                React.createElement('option', { value: 'edited', className: 'text-gray-900' }, 'Últimos editados')
-              ),
-              React.createElement(ChevronDown, {
-                size: 13,
-                className: 'absolute right-1.5 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none'
-              })
-            ),
+            { className: 'flex flex-wrap items-center gap-2.5 ml-auto' },
+            React.createElement(FullSelectPill, {
+              value: expenseFilter,
+              onChange: handleExpenseFilterChange,
+              options: DASHBOARD_FILTER_OPTIONS,
+              ariaLabel: 'Filtrar gastos',
+              tone: 'expense'
+            }),
 
-            // Botón Primario + Agregar Gasto
             React.createElement(
               'button',
               {
@@ -1806,83 +2674,28 @@ function TabInicio({
           )
         ),
 
-        // Listado de Gastos
+        // Listado con espaciado entre resultados o Estado Vacío Compacto
         displayedExpenses.length === 0
           ? React.createElement(
               'div',
-              {
-                className:
-                  'flex-1 flex flex-col items-center justify-center text-gray-400 py-12 opacity-60'
-              },
-              React.createElement(Check, { size: 42, className: 'mb-2 text-[#E32636]' }),
-              React.createElement('p', { className: 'text-sm font-medium' }, 'Sin gastos para este filtro.')
+              { className: 'hx-empty-compact', role: 'status' },
+              React.createElement('span', { className: 'hx-empty-dot is-expense', 'aria-hidden': 'true' }),
+              React.createElement('span', null, 'sin gastos para este filtro')
             )
           : React.createElement(
               'div',
-              { className: 'space-y-2.5' },
+              { className: 'flex flex-col gap-3 hx-stagger' },
               displayedExpenses.map((ex) =>
-                React.createElement(
-                  'div',
-                  {
-                    key: ex.id,
-                    className:
-                      'flex justify-between items-center p-3.5 bg-gray-50 dark:bg-gray-800 rounded-2xl border border-gray-100 dark:border-gray-700 hover:shadow-md transition-all'
-                  },
-                  React.createElement(
-                    'div',
-                    { className: 'flex-1 overflow-hidden pr-3' },
-                    React.createElement(
-                      'p',
-                      { className: 'font-bold text-sm text-gray-800 dark:text-gray-100 truncate' },
-                      ex.description
-                    ),
-                    React.createElement(
-                      'p',
-                      { className: 'text-[11px] text-gray-500 dark:text-gray-400 mt-0.5 font-medium' },
-                      `${ex.date} • `,
-                      React.createElement(
-                        'span',
-                        { className: 'text-[#E32636] font-bold' },
-                        `Uso: ${ex.category}`
-                      ),
-                      ` • ${ex.method}`
-                    )
-                  ),
-
-                  React.createElement(
-                    'div',
-                    { className: 'flex items-center gap-3 shrink-0' },
-                    React.createElement(
-                      'span',
-                      { className: 'font-black text-[#E32636] whitespace-nowrap' },
-                      `-${formatMoney(ex.amount)}`
-                    ),
-                    React.createElement(
-                      'div',
-                      { className: 'flex gap-1' },
-                      React.createElement(
-                        'button',
-                        {
-                          onClick: () => onEditExpense(ex),
-                          title: 'Editar gasto',
-                          className:
-                            'p-1.5 text-gray-400 hover:text-blue-500 bg-white dark:bg-gray-900 rounded-lg shadow-sm border border-gray-100 dark:border-gray-700 transition-colors'
-                        },
-                        React.createElement(Edit2, { size: 14 })
-                      ),
-                      React.createElement(
-                        'button',
-                        {
-                          onClick: () => onDeleteExpense(ex.id),
-                          title: 'Eliminar gasto',
-                          className:
-                            'p-1.5 text-gray-400 hover:text-[#E32636] bg-white dark:bg-gray-900 rounded-lg shadow-sm border border-gray-100 dark:border-gray-700 transition-colors'
-                        },
-                        React.createElement(Trash2, { size: 14 })
-                      )
-                    )
-                  )
-                )
+                React.createElement(TxRow, {
+                  key: ex.id,
+                  item: ex,
+                  kind: 'expense',
+                  group: ex.category,
+                  prefix: 'Uso: ',
+                  formatMoney: formatMoney,
+                  onEdit: onEditExpense,
+                  onDelete: onDeleteExpense
+                })
               )
             )
       )
@@ -1891,11 +2704,73 @@ function TabInicio({
 }
 
 // ============================================================================
-// MÓDULO 3: VISTA HISTORIAL Y ANALÍTICA (VISTA DIVIDIDA + MODO EXPANDIR)
+// MÓDULO 3: VISTA HISTORIAL Y ANALÍTICA (CON PANEL DE BALANCE REUBICADO)
 // ============================================================================
+function filterAnalyticsRecords(
+  items,
+  timeFilter,
+  groupFilter,
+  groupField,
+  methodFilter,
+  respFilter,
+  dateRange
+) {
+  let data = items;
+  const now = new Date();
+
+  if (timeFilter !== 'historico') {
+    data = data.filter((item) => {
+      const d = parseLocalDate(item.date);
+      if (timeFilter === 'año') return d.getFullYear() === now.getFullYear();
+      if (timeFilter === 'mes')
+        return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
+      if (timeFilter === 'semana') {
+        const pastWeek = new Date(now);
+        pastWeek.setDate(now.getDate() - 7);
+        pastWeek.setHours(0, 0, 0, 0);
+        return d >= pastWeek;
+      }
+      if (timeFilter === 'dia') return d.toDateString() === now.toDateString();
+      return true;
+    });
+  }
+
+  if (dateRange.start) {
+    const startD = parseLocalDate(dateRange.start);
+    startD.setHours(0, 0, 0, 0);
+    data = data.filter((item) => parseLocalDate(item.date) >= startD);
+  }
+  if (dateRange.end) {
+    const endD = parseLocalDate(dateRange.end);
+    endD.setHours(23, 59, 59, 999);
+    data = data.filter((item) => parseLocalDate(item.date) <= endD);
+  }
+
+  if (groupFilter !== 'Todos') {
+    data = data.filter((item) => item[groupField] === groupFilter);
+  }
+  if (methodFilter !== 'Todos') {
+    data = data.filter((item) => item.method === methodFilter);
+  }
+  if (respFilter !== 'Todos') {
+    data = data.filter((item) => item.responsible === respFilter);
+  }
+
+  return [...data].sort((a, b) => parseLocalDate(b.date) - parseLocalDate(a.date));
+}
+
+const HISTORY_PERIOD_OPTIONS = [
+  { value: 'dia', label: 'Día' },
+  { value: 'semana', label: 'Semana' },
+  { value: 'mes', label: 'Mes' },
+  { value: 'año', label: 'Año' },
+  { value: 'historico', label: 'Total' }
+];
+
 function TabHistorial({
   incomes,
   expenses,
+  funds,
   incomeSources,
   categories,
   methods,
@@ -1909,45 +2784,262 @@ function TabHistorial({
   // Controla si un panel está expandido al 100%: null | 'incomes' | 'expenses'
   const [expandedPanel, setExpandedPanel] = useState(null);
 
-  const toggleExpand = (panelKey) => {
+  // Estado de filtros de Ingresos y Gastos elevado para reactividad instantánea en el Panel de Balance
+  const [incomeFilters, setIncomeFilters] = useState({
+    timeFilter: 'mes',
+    groupFilter: 'Todos',
+    methodFilter: 'Todos',
+    respFilter: 'Todos',
+    dateRange: { start: '', end: '' }
+  });
+
+  const [expenseFilters, setExpenseFilters] = useState({
+    timeFilter: 'mes',
+    groupFilter: 'Todos',
+    methodFilter: 'Todos',
+    respFilter: 'Todos',
+    dateRange: { start: '', end: '' }
+  });
+
+  const toggleExpand = useCallback((panelKey) => {
     setExpandedPanel((prev) => (prev === panelKey ? null : panelKey));
+  }, []);
+
+  // Sincronización de período global desde la cabecera analítica
+  const globalPeriodValue =
+    incomeFilters.timeFilter === expenseFilters.timeFilter ? incomeFilters.timeFilter : 'custom';
+
+  const globalPeriodOptions = useMemo(() => {
+    if (globalPeriodValue === 'custom') {
+      return [
+        ...HISTORY_PERIOD_OPTIONS,
+        { value: 'custom', label: 'Personalizado', disabled: true }
+      ];
+    }
+    return HISTORY_PERIOD_OPTIONS;
+  }, [globalPeriodValue]);
+
+  const handleGlobalPeriodChange = (newPeriod) => {
+    setIncomeFilters((prev) => Object.assign({}, prev, { timeFilter: newPeriod }));
+    setExpenseFilters((prev) => Object.assign({}, prev, { timeFilter: newPeriod }));
   };
 
   const sourceNames = useMemo(() => incomeSources.map((s) => s.name), [incomeSources]);
 
+  const filteredIncomes = useMemo(
+    () =>
+      filterAnalyticsRecords(
+        incomes,
+        incomeFilters.timeFilter,
+        incomeFilters.groupFilter,
+        'source',
+        incomeFilters.methodFilter,
+        incomeFilters.respFilter,
+        incomeFilters.dateRange
+      ),
+    [incomes, incomeFilters]
+  );
+
+  const filteredExpenses = useMemo(
+    () =>
+      filterAnalyticsRecords(
+        expenses,
+        expenseFilters.timeFilter,
+        expenseFilters.groupFilter,
+        'category',
+        expenseFilters.methodFilter,
+        expenseFilters.respFilter,
+        expenseFilters.dateRange
+      ),
+    [expenses, expenseFilters]
+  );
+
+  const totalFilteredIncomes = useMemo(
+    () => filteredIncomes.reduce((acc, curr) => acc + curr.amount, 0),
+    [filteredIncomes]
+  );
+
+  const totalFilteredExpenses = useMemo(
+    () => filteredExpenses.reduce((acc, curr) => acc + curr.amount, 0),
+    [filteredExpenses]
+  );
+
+  // Cálculo reactivo del Balance General según los filtros activos en Historial
+  const isUnrestrictedTotal =
+    incomeFilters.timeFilter === 'historico' &&
+    expenseFilters.timeFilter === 'historico' &&
+    incomeFilters.groupFilter === 'Todos' &&
+    expenseFilters.groupFilter === 'Todos' &&
+    incomeFilters.respFilter === 'Todos' &&
+    expenseFilters.respFilter === 'Todos' &&
+    !incomeFilters.dateRange.start &&
+    !incomeFilters.dateRange.end &&
+    !expenseFilters.dateRange.start &&
+    !expenseFilters.dateRange.end &&
+    incomeFilters.methodFilter === expenseFilters.methodFilter;
+
+  const baseFundsForHero = useMemo(() => {
+    if (!isUnrestrictedTotal || !Array.isArray(funds)) return 0;
+    const selectedMethod = incomeFilters.methodFilter;
+    return funds
+      .filter((f) => selectedMethod === 'Todos' || f.method === selectedMethod)
+      .reduce((acc, curr) => acc + (Number(curr.amount) || 0), 0);
+  }, [isUnrestrictedTotal, funds, incomeFilters.methodFilter]);
+
+  const periodNet = totalFilteredIncomes - totalFilteredExpenses;
+  const heroNetCapital = baseFundsForHero + periodNet;
+  const flowTotal = totalFilteredIncomes + totalFilteredExpenses;
+  const incomePct = flowTotal > 0 ? (totalFilteredIncomes / flowTotal) * 100 : 0;
+  const expensePct = flowTotal > 0 ? 100 - incomePct : 0;
+  const savingsRate =
+    totalFilteredIncomes > 0 ? Math.round((periodNet / totalFilteredIncomes) * 100) : null;
+  const netLabel =
+    periodNet < 0 ? 'Déficit' : savingsRate !== null ? `Ahorro ${savingsRate}%` : 'Balance Neto';
+
+  const periodDescriptionMap = {
+    dia: 'Balance filtrado del día actual',
+    semana: 'Balance filtrado de los últimos 7 días',
+    mes: 'Balance filtrado del mes en curso',
+    año: 'Balance filtrado del año en curso',
+    historico: 'Balance histórico acumulado de todas las operaciones',
+    custom: 'Balance reactivo según filtros activos por columna'
+  };
+
   return React.createElement(
     'div',
-    { className: 'space-y-5 animate-in fade-in duration-300 pb-8' },
+    { className: 'space-y-6 animate-in fade-in duration-300 pb-8' },
+
+    // ========================================================================
+    // CABECERA ANALÍTICA: TARJETA DE BALANCE GENERAL REUBICADA DESDE INICIO
+    // ========================================================================
     React.createElement(
-      'div',
-      { className: 'flex flex-col sm:flex-row sm:items-center justify-between gap-2' },
+      'section',
+      { className: 'hx-hero hx-rise', 'aria-label': 'Balance general analítico' },
+      React.createElement(Banknote, { className: 'hx-mark', size: 192 }),
       React.createElement(
         'div',
-        null,
+        { className: 'hx-hero-top' },
         React.createElement(
-          'h2',
-          { className: 'text-xl md:text-2xl font-black text-gray-900 dark:text-white tracking-tight' },
-          'Historial y Analítica'
+          'div',
+          null,
+          React.createElement('h2', { className: 'hx-hero-title' }, 'Historial y Analítica'),
+          React.createElement(
+            'p',
+            { className: 'hx-hero-sub' },
+            periodDescriptionMap[globalPeriodValue] || periodDescriptionMap.custom
+          )
         ),
+
         React.createElement(
-          'p',
-          { className: 'text-xs text-gray-500 dark:text-gray-400' },
-          'Comparativa detallada de ingresos y gastos con filtros y gráficos independientes'
+          'div',
+          { className: 'flex flex-wrap items-center gap-2' },
+          expandedPanel &&
+            React.createElement(
+              'button',
+              {
+                type: 'button',
+                onClick: () => setExpandedPanel(null),
+                className:
+                  'flex items-center gap-1.5 text-xs font-bold bg-white/15 hover:bg-black/30 text-white px-3 py-2 rounded-xl transition'
+              },
+              React.createElement(Minimize2, { size: 14 }),
+              React.createElement('span', null, 'Vista dividida')
+            ),
+
+          React.createElement(FullSelectPill, {
+            value: globalPeriodValue,
+            onChange: handleGlobalPeriodChange,
+            options: globalPeriodOptions,
+            ariaLabel: 'Período global de historial',
+            prefixLabel: 'Período:',
+            leadingIcon: React.createElement(Filter, {
+              size: 15,
+              style: { color: 'rgba(255,255,255,0.75)' }
+            }),
+            glassMode: true
+          })
         )
       ),
-      expandedPanel &&
+
+      React.createElement(
+        'div',
+        { className: 'hx-hero-balance' },
+        React.createElement('p', { className: 'hx-eyebrow' }, 'CAPITAL TOTAL'),
         React.createElement(
-          'button',
-          {
-            onClick: () => setExpandedPanel(null),
-            className:
-              'self-start sm:self-auto flex items-center gap-1.5 text-xs font-bold bg-gray-200 dark:bg-gray-800 text-gray-800 dark:text-gray-200 px-3 py-2 rounded-xl hover:bg-gray-300 dark:hover:bg-gray-700 transition'
-          },
-          React.createElement(Minimize2, { size: 14 }),
-          React.createElement('span', null, 'Restaurar vista dividida')
+          'p',
+          { className: `hx-hero-amount ${heroNetCapital < 0 ? 'is-neg' : ''}` },
+          formatMoney(heroNetCapital)
         )
+      ),
+
+      React.createElement(
+        'div',
+        { className: 'hx-flow' },
+        React.createElement(
+          'div',
+          {
+            className: 'hx-flow-bar',
+            role: 'img',
+            'aria-label': `Ingresos ${Math.round(incomePct)} por ciento, gastos ${Math.round(expensePct)} por ciento`
+          },
+          React.createElement('div', { className: 'hx-flow-in', style: { width: `${incomePct}%` } }),
+          React.createElement('div', { className: 'hx-flow-out', style: { width: `${expensePct}%` } })
+        ),
+        React.createElement(
+          'div',
+          { className: 'hx-flow-legend' },
+          React.createElement(
+            'div',
+            null,
+            React.createElement(
+              'div',
+              { className: 'hx-stat-label' },
+              React.createElement('span', { className: 'hx-dot is-in' }),
+              'Ingresos'
+            ),
+            React.createElement(
+              'div',
+              { className: 'hx-stat-value' },
+              `+${formatMoney(totalFilteredIncomes)}`
+            )
+          ),
+          React.createElement(
+            'div',
+            null,
+            React.createElement(
+              'div',
+              { className: 'hx-stat-label' },
+              React.createElement('span', { className: 'hx-dot is-out' }),
+              'Gastos'
+            ),
+            React.createElement(
+              'div',
+              { className: 'hx-stat-value' },
+              `-${formatMoney(totalFilteredExpenses)}`
+            )
+          ),
+          React.createElement(
+            'div',
+            null,
+            React.createElement(
+              'div',
+              { className: 'hx-stat-label' },
+              React.createElement('span', { className: 'hx-dot is-net' }),
+              netLabel
+            ),
+            React.createElement(
+              'div',
+              { className: 'hx-stat-value' },
+              `${periodNet >= 0 ? '+' : '-'}${formatMoney(Math.abs(periodNet))}`
+            )
+          )
+        )
+      )
     ),
 
+    // ========================================================================
+    // COLUMNAS DIVIDIDAS (O EXPANDIDA AL 100%)
+    // ========================================================================
     React.createElement(
       'div',
       {
@@ -1960,7 +3052,10 @@ function TabHistorial({
         React.createElement(AnalyticsColumnPanel, {
           mode: 'income',
           title: 'Total Ingresado',
-          items: incomes,
+          filteredData: filteredIncomes,
+          total: totalFilteredIncomes,
+          filters: incomeFilters,
+          setFilters: setIncomeFilters,
           groupField: 'source',
           groupLabel: 'Fuente',
           groupOptions: sourceNames,
@@ -1978,7 +3073,10 @@ function TabHistorial({
         React.createElement(AnalyticsColumnPanel, {
           mode: 'expense',
           title: 'Total Gastado',
-          items: expenses,
+          filteredData: filteredExpenses,
+          total: totalFilteredExpenses,
+          filters: expenseFilters,
+          setFilters: setExpenseFilters,
           groupField: 'category',
           groupLabel: 'Uso',
           groupOptions: categories,
@@ -1998,7 +3096,10 @@ function TabHistorial({
 function AnalyticsColumnPanel({
   mode,
   title,
-  items,
+  filteredData,
+  total,
+  filters,
+  setFilters,
   groupField,
   groupLabel,
   groupOptions,
@@ -2011,60 +3112,14 @@ function AnalyticsColumnPanel({
   onToggleExpand
 }) {
   const isIncome = mode === 'income';
-  const [timeFilter, setTimeFilter] = useState('mes');
   const [chartType, setChartType] = useState('torta');
-  const [groupFilter, setGroupFilter] = useState('Todos');
-  const [methodFilter, setMethodFilter] = useState('Todos');
-  const [respFilter, setRespFilter] = useState('Todos');
-  const [dateRange, setDateRange] = useState({ start: '', end: '' });
   const [showFilters, setShowFilters] = useState(false);
 
-  const filteredData = useMemo(() => {
-    let data = items;
-    const now = new Date();
+  const { timeFilter, groupFilter, methodFilter, respFilter, dateRange } = filters;
 
-    if (timeFilter !== 'historico') {
-      data = data.filter((item) => {
-        const d = parseLocalDate(item.date);
-        if (timeFilter === 'año') return d.getFullYear() === now.getFullYear();
-        if (timeFilter === 'mes')
-          return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
-        if (timeFilter === 'semana') {
-          const pastWeek = new Date(now);
-          pastWeek.setDate(now.getDate() - 7);
-          pastWeek.setHours(0, 0, 0, 0);
-          return d >= pastWeek;
-        }
-        if (timeFilter === 'dia') return d.toDateString() === now.toDateString();
-        return true;
-      });
-    }
-
-    if (dateRange.start) {
-      const startD = parseLocalDate(dateRange.start);
-      startD.setHours(0, 0, 0, 0);
-      data = data.filter((item) => parseLocalDate(item.date) >= startD);
-    }
-    if (dateRange.end) {
-      const endD = parseLocalDate(dateRange.end);
-      endD.setHours(23, 59, 59, 999);
-      data = data.filter((item) => parseLocalDate(item.date) <= endD);
-    }
-
-    if (groupFilter !== 'Todos') {
-      data = data.filter((item) => item[groupField] === groupFilter);
-    }
-    if (methodFilter !== 'Todos') {
-      data = data.filter((item) => item.method === methodFilter);
-    }
-    if (respFilter !== 'Todos') {
-      data = data.filter((item) => item.responsible === respFilter);
-    }
-
-    return [...data].sort((a, b) => parseLocalDate(b.date) - parseLocalDate(a.date));
-  }, [items, timeFilter, groupFilter, groupField, methodFilter, respFilter, dateRange]);
-
-  const total = filteredData.reduce((acc, curr) => acc + curr.amount, 0);
+  const updateFilterField = (patch) => {
+    setFilters((prev) => Object.assign({}, prev, patch));
+  };
 
   const chartData = useMemo(() => {
     const grouped = {};
@@ -2079,7 +3134,7 @@ function AnalyticsColumnPanel({
 
   const COLORS = isIncome
     ? ['#10B981', '#06B6D4', '#3B82F6', '#8B5CF6', '#14B8A6', '#84CC16', '#F59E0B']
-    : ['#E32636', '#3B82F6', '#F59E0B', '#10B981', '#8B5CF6', '#EC4899', '#64748B'];
+    : ['#E32636', '#F59E0B', '#8B5CF6', '#0EA5E9', '#78716C', '#EC4899', '#F97316'];
 
   const activeFilterCount =
     (groupFilter !== 'Todos' ? 1 : 0) +
@@ -2089,26 +3144,29 @@ function AnalyticsColumnPanel({
     (dateRange.end ? 1 : 0);
 
   const clearFilters = () => {
-    setGroupFilter('Todos');
-    setMethodFilter('Todos');
-    setRespFilter('Todos');
-    setDateRange({ start: '', end: '' });
+    updateFilterField({
+      groupFilter: 'Todos',
+      methodFilter: 'Todos',
+      respFilter: 'Todos',
+      dateRange: { start: '', end: '' }
+    });
   };
 
   return React.createElement(
     'div',
     {
       className:
-        'space-y-4 bg-white dark:bg-gray-900 p-3 sm:p-4 rounded-3xl border border-gray-200 dark:border-gray-800'
+        'space-y-4 bg-white dark:bg-gray-900 p-3 sm:p-4 rounded-3xl border border-gray-200 dark:border-gray-800 hx-card'
     },
     // Tarjeta Principal de Total + Botón Expandir/Contraer
     React.createElement(
       'div',
       {
         className: `${
-          isIncome ? 'bg-green-600' : 'bg-[#E32636]'
-        } text-white rounded-3xl p-5 shadow-xl relative overflow-hidden`
+          isIncome ? 'bg-green-600 is-income' : 'bg-[#E32636] is-expense'
+        } hx-total-card text-white rounded-3xl p-5 relative overflow-hidden`
       },
+      React.createElement(isIncome ? CoinsUp : CoinsDown, { className: 'hx-mark', size: 128 }),
       React.createElement(
         'div',
         { className: 'relative z-10' },
@@ -2123,21 +3181,13 @@ function AnalyticsColumnPanel({
           React.createElement(
             'div',
             { className: 'flex items-center gap-2' },
-            React.createElement(
-              'select',
-              {
-                value: timeFilter,
-                onChange: (e) => setTimeFilter(e.target.value),
-                className:
-                  'bg-black/20 hover:bg-black/30 border-none text-white text-xs font-bold px-2.5 py-1.5 rounded-xl outline-none cursor-pointer transition'
-              },
-              React.createElement('option', { value: 'dia', className: 'text-black' }, 'Día'),
-              React.createElement('option', { value: 'semana', className: 'text-black' }, 'Semana'),
-              React.createElement('option', { value: 'mes', className: 'text-black' }, 'Mes'),
-              React.createElement('option', { value: 'año', className: 'text-black' }, 'Año'),
-              React.createElement('option', { value: 'historico', className: 'text-black' }, 'Total')
-            ),
-            // Botón Expandir / Contraer en esquina superior derecha
+            React.createElement(FullSelectPill, {
+              value: timeFilter,
+              onChange: (val) => updateFilterField({ timeFilter: val }),
+              options: HISTORY_PERIOD_OPTIONS,
+              ariaLabel: `Período de ${isIncome ? 'ingresos' : 'gastos'}`,
+              glassMode: true
+            }),
             React.createElement(
               'button',
               {
@@ -2217,7 +3267,10 @@ function AnalyticsColumnPanel({
               React.createElement('input', {
                 type: 'date',
                 value: dateRange.start,
-                onChange: (e) => setDateRange({ start: e.target.value, end: dateRange.end }),
+                onChange: (e) =>
+                  updateFilterField({
+                    dateRange: { start: e.target.value, end: dateRange.end }
+                  }),
                 className:
                   'w-full bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl p-2 text-xs dark:text-white dark:[color-scheme:dark] outline-none'
               })
@@ -2233,7 +3286,10 @@ function AnalyticsColumnPanel({
               React.createElement('input', {
                 type: 'date',
                 value: dateRange.end,
-                onChange: (e) => setDateRange({ start: dateRange.start, end: e.target.value }),
+                onChange: (e) =>
+                  updateFilterField({
+                    dateRange: { start: dateRange.start, end: e.target.value }
+                  }),
                 className:
                   'w-full bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl p-2 text-xs dark:text-white dark:[color-scheme:dark] outline-none'
               })
@@ -2247,7 +3303,7 @@ function AnalyticsColumnPanel({
               'select',
               {
                 value: groupFilter,
-                onChange: (e) => setGroupFilter(e.target.value),
+                onChange: (e) => updateFilterField({ groupFilter: e.target.value }),
                 className:
                   'bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl p-2.5 text-xs font-semibold dark:text-white outline-none'
               },
@@ -2265,7 +3321,7 @@ function AnalyticsColumnPanel({
               'select',
               {
                 value: methodFilter,
-                onChange: (e) => setMethodFilter(e.target.value),
+                onChange: (e) => updateFilterField({ methodFilter: e.target.value }),
                 className:
                   'bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl p-2.5 text-xs font-semibold dark:text-white outline-none'
               },
@@ -2277,7 +3333,7 @@ function AnalyticsColumnPanel({
               'select',
               {
                 value: respFilter,
-                onChange: (e) => setRespFilter(e.target.value),
+                onChange: (e) => updateFilterField({ respFilter: e.target.value }),
                 className:
                   'bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl p-2.5 text-xs font-semibold dark:text-white outline-none'
               },
@@ -2298,20 +3354,33 @@ function AnalyticsColumnPanel({
         )
     ),
 
-    // Bloque de Estadísticas / Gráficos Independientes
+    // Bloque de Estadísticas / Gráficos Mejorados y Responsivos
     React.createElement(
       'div',
       {
         className:
-          'bg-gray-50 dark:bg-gray-800 rounded-3xl p-5 shadow-sm border border-gray-100 dark:border-gray-700'
+          'bg-gray-50 dark:bg-gray-800 rounded-3xl p-4 sm:p-5 shadow-sm border border-gray-100 dark:border-gray-700'
       },
       React.createElement(
         'div',
-        { className: 'flex justify-between items-center mb-4' },
+        { className: 'flex flex-wrap justify-between items-center gap-2 mb-4' },
         React.createElement(
-          'h3',
-          { className: 'font-black text-sm text-gray-800 dark:text-white' },
-          `Estadísticas por ${groupLabel}`
+          'div',
+          null,
+          React.createElement(
+            'h3',
+            { className: 'font-black text-sm text-gray-800 dark:text-white' },
+            `Estadísticas por ${groupLabel}`
+          ),
+          React.createElement(
+            'p',
+            { className: 'text-[11px] text-gray-400' },
+            chartType === 'torta'
+              ? 'Distribución porcentual (toca un ítem para inspeccionar)'
+              : chartType === 'barras'
+              ? `Comparativa detallada por ${groupLabel.toLowerCase()}`
+              : 'Evolución acumulada por fecha'
+          )
         ),
         React.createElement(
           'div',
@@ -2319,7 +3388,9 @@ function AnalyticsColumnPanel({
           React.createElement(
             'button',
             {
+              type: 'button',
               onClick: () => setChartType('torta'),
+              title: 'Gráfico de anillo / distribución',
               className: `p-1.5 rounded-lg transition ${
                 chartType === 'torta'
                   ? `bg-white dark:bg-gray-700 shadow ${
@@ -2333,7 +3404,9 @@ function AnalyticsColumnPanel({
           React.createElement(
             'button',
             {
+              type: 'button',
               onClick: () => setChartType('barras'),
+              title: 'Gráfico de barras comparativas',
               className: `p-1.5 rounded-lg transition ${
                 chartType === 'barras'
                   ? `bg-white dark:bg-gray-700 shadow ${
@@ -2347,7 +3420,9 @@ function AnalyticsColumnPanel({
           React.createElement(
             'button',
             {
+              type: 'button',
               onClick: () => setChartType('linea'),
+              title: 'Tendencia temporal',
               className: `p-1.5 rounded-lg transition ${
                 chartType === 'linea'
                   ? `bg-white dark:bg-gray-700 shadow ${
@@ -2364,26 +3439,36 @@ function AnalyticsColumnPanel({
       total === 0
         ? React.createElement(
             'div',
-            { className: 'h-40 flex items-center justify-center text-gray-400 text-xs' },
+            { className: 'py-8 flex items-center justify-center text-gray-400 text-xs text-center' },
             'Sin datos para visualizar en este período'
           )
         : React.createElement(
             'div',
-            { className: 'h-48 flex justify-center items-end relative w-full' },
+            { className: 'w-full' },
             chartType === 'torta' &&
-              React.createElement(CustomPieChart, { data: chartData, colors: COLORS, total: total }),
+              React.createElement(CustomPieChart, {
+                data: chartData,
+                colors: COLORS,
+                total: total,
+                formatMoney: formatMoney,
+                isExpanded: isExpanded
+              }),
             chartType === 'barras' &&
               React.createElement(CustomBarChart, {
                 data: chartData,
                 colors: COLORS,
+                total: total,
                 max: Math.max(...chartData.map((d) => d.value)),
-                formatMoney: formatMoney
+                formatMoney: formatMoney,
+                isExpanded: isExpanded
               }),
             chartType === 'linea' &&
               React.createElement(CustomLineChart, {
                 data: filteredData,
                 accentColor: isIncome ? '#10B981' : '#E32636',
-                gradientId: `areaGrad-${mode}`
+                gradientId: `areaGrad-${mode}`,
+                formatMoney: formatMoney,
+                isExpanded: isExpanded
               })
           )
     ),
@@ -2393,7 +3478,7 @@ function AnalyticsColumnPanel({
       'div',
       {
         className:
-          'bg-gray-50 dark:bg-gray-800 rounded-3xl p-5 shadow-sm border border-gray-100 dark:border-gray-700'
+          'bg-gray-50 dark:bg-gray-800 rounded-3xl p-4 sm:p-5 shadow-sm border border-gray-100 dark:border-gray-700'
       },
       React.createElement(
         'h3',
@@ -2404,71 +3489,24 @@ function AnalyticsColumnPanel({
       filteredData.length === 0
         ? React.createElement(
             'p',
-            { className: 'text-xs text-gray-400 text-center py-6' },
+            { className: 'text-xs text-gray-400 text-center py-4' },
             'No se encontraron registros con los filtros seleccionados.'
           )
         : React.createElement(
             'div',
-            { className: `grid gap-2.5 ${isExpanded ? 'md:grid-cols-2' : 'grid-cols-1'}` },
+            { className: `hx-stagger grid gap-2.5 ${isExpanded ? 'md:grid-cols-2' : 'grid-cols-1'}` },
             filteredData.map((item) =>
-              React.createElement(
-                'div',
-                {
-                  key: item.id,
-                  className:
-                    'flex justify-between items-center p-3 bg-white dark:bg-gray-900 rounded-2xl border border-gray-100 dark:border-gray-700 hover:shadow-md transition-shadow'
-                },
-                React.createElement(
-                  'div',
-                  { className: 'flex-1 overflow-hidden pr-2' },
-                  React.createElement(
-                    'p',
-                    { className: 'font-bold text-sm text-gray-800 dark:text-gray-100 truncate' },
-                    item.description
-                  ),
-                  React.createElement(
-                    'p',
-                    { className: 'text-[10px] text-gray-500 dark:text-gray-400 mt-0.5 font-medium' },
-                    `${item.date} • ${item[groupField]} • ${item.method}`
-                  )
-                ),
-
-                React.createElement(
-                  'div',
-                  { className: 'flex items-center gap-2.5' },
-                  React.createElement(
-                    'span',
-                    {
-                      className: `font-black whitespace-nowrap text-sm ${
-                        isIncome ? 'text-green-500' : 'text-[#E32636]'
-                      }`
-                    },
-                    `${isIncome ? '+' : '-'}${formatMoney(item.amount)}`
-                  ),
-                  React.createElement(
-                    'div',
-                    { className: 'flex gap-1' },
-                    React.createElement(
-                      'button',
-                      {
-                        onClick: () => onEdit(item),
-                        className:
-                          'p-1.5 text-gray-400 hover:text-blue-500 bg-gray-50 dark:bg-gray-800 rounded-lg shadow-sm border border-gray-100 dark:border-gray-700'
-                      },
-                      React.createElement(Edit2, { size: 13 })
-                    ),
-                    React.createElement(
-                      'button',
-                      {
-                        onClick: () => onDelete(item.id),
-                        className:
-                          'p-1.5 text-gray-400 hover:text-[#E32636] bg-gray-50 dark:bg-gray-800 rounded-lg shadow-sm border border-gray-100 dark:border-gray-700'
-                      },
-                      React.createElement(Trash2, { size: 13 })
-                    )
-                  )
-                )
-              )
+              React.createElement(TxRow, {
+                key: item.id,
+                item: item,
+                kind: mode,
+                group: item[groupField],
+                prefix: '',
+                formatMoney: formatMoney,
+                onEdit: onEdit,
+                onDelete: onDelete,
+                inset: true
+              })
             )
           )
     )
@@ -2494,14 +3532,11 @@ function TabCapital({
   requestConfirm,
   showToast
 }) {
-  // Estados para Cuentas
   const [showAddAccount, setShowAddAccount] = useState(false);
   const [newAccountName, setNewAccountName] = useState('');
   const [newAccountInitialBalance, setNewAccountInitialBalance] = useState('');
-
   const [editingAccount, setEditingAccount] = useState(null);
 
-  // Estados para Fuentes de Ingreso
   const [showSourceModal, setShowSourceModal] = useState(false);
   const [editingSource, setEditingSource] = useState(null);
   const [sourceNameInput, setSourceNameInput] = useState('');
@@ -2509,7 +3544,6 @@ function TabCapital({
 
   const globalBalance = methods.reduce((acc, method) => acc + calculateAccountBalance(method), 0);
 
-  // Crear nueva cuenta
   const handleAddAccount = (e) => {
     e.preventDefault();
     const val = newAccountName.trim();
@@ -2539,7 +3573,6 @@ function TabCapital({
     showToast(`Cuenta "${val}" creada`, 'success');
   };
 
-  // Abrir modal de edición de cuenta
   const openEditAccount = (accountName) => {
     const currentBal = calculateAccountBalance(accountName);
     setEditingAccount({
@@ -2549,7 +3582,6 @@ function TabCapital({
     });
   };
 
-  // Guardar edición de cuenta (nombre y/o saldo)
   const handleSaveEditAccount = (e) => {
     e.preventDefault();
     if (!editingAccount) return;
@@ -2623,7 +3655,6 @@ function TabCapital({
     });
   };
 
-  // --- Handlers Fuentes de Ingreso ---
   const openCreateSourceModal = () => {
     setEditingSource(null);
     setSourceNameInput('');
@@ -2699,32 +3730,19 @@ function TabCapital({
     'div',
     { className: 'space-y-8 animate-in fade-in duration-300' },
 
-    // Tarjeta Global de Capital Disponible
     React.createElement(
       'div',
-      {
-        className:
-          'text-center p-7 md:p-9 bg-white dark:bg-gray-900 rounded-3xl shadow-sm border border-gray-200 dark:border-gray-800'
-      },
-      React.createElement(
-        'p',
-        { className: 'text-gray-400 text-[11px] font-black uppercase tracking-widest mb-1.5' },
-        'Capital Disponible Total'
-      ),
+      { className: 'hx-hero is-center hx-rise' },
+      React.createElement(Banknote, { className: 'hx-mark', size: 192 }),
+      React.createElement('p', { className: 'hx-eyebrow' }, 'Capital Disponible Total'),
       React.createElement(
         'h2',
-        {
-          className: `text-4xl md:text-5xl font-black tracking-tight ${
-            globalBalance >= 0 ? 'text-green-500' : 'text-[#E32636]'
-          }`
-        },
+        { className: `hx-hero-amount ${globalBalance < 0 ? 'is-neg' : ''}` },
         formatMoney(globalBalance)
       )
     ),
 
-    // ========================================================================
-    // SECCIÓN SUPERIOR: GESTIÓN DE CUENTAS (CON BOTÓN EDITAR)
-    // ========================================================================
+    // Gestión de Cuentas
     React.createElement(
       'section',
       { className: 'space-y-4' },
@@ -2759,7 +3777,7 @@ function TabCapital({
 
       React.createElement(
         'div',
-        { className: 'grid grid-cols-1 md:grid-cols-2 gap-3.5' },
+        { className: 'hx-stagger grid grid-cols-1 md:grid-cols-2 gap-3.5' },
         methods.map((method) => {
           const balance = calculateAccountBalance(method);
           return React.createElement(
@@ -2767,7 +3785,7 @@ function TabCapital({
             {
               key: method,
               className:
-                'flex justify-between items-center p-4 bg-white dark:bg-gray-900 rounded-2xl shadow-sm border border-gray-200 dark:border-gray-800 hover:border-gray-300 dark:hover:border-gray-700 transition'
+                'flex justify-between items-center p-4 bg-white dark:bg-gray-900 rounded-2xl shadow-sm border border-gray-200 dark:border-gray-800 hover:border-gray-300 dark:hover:border-gray-700 transition hx-card-hover hx-rise'
             },
             React.createElement(
               'div',
@@ -2803,7 +3821,6 @@ function TabCapital({
             React.createElement(
               'div',
               { className: 'flex items-center gap-2 shrink-0' },
-              // Botón Editar Cuenta
               React.createElement(
                 'button',
                 {
@@ -2830,9 +3847,7 @@ function TabCapital({
       )
     ),
 
-    // ========================================================================
-    // SECCIÓN INFERIOR: MÓDULO FUENTES DE INGRESO
-    // ========================================================================
+    // Módulo Fuentes de Ingreso
     React.createElement(
       'section',
       { className: 'space-y-4 pt-4 border-t border-gray-200 dark:border-gray-800' },
@@ -2875,7 +3890,7 @@ function TabCapital({
             {
               key: src.id,
               className:
-                'flex justify-between items-center p-4 bg-white dark:bg-gray-900 rounded-2xl shadow-sm border border-gray-200 dark:border-gray-800 hover:border-green-500/40 transition'
+                'flex justify-between items-center p-4 bg-white dark:bg-gray-900 rounded-2xl shadow-sm border border-gray-200 dark:border-gray-800 hover:border-green-500/40 transition hx-card'
             },
             React.createElement(
               'div',
@@ -2963,6 +3978,7 @@ function TabCapital({
               value: newAccountName,
               onChange: (e) => setNewAccountName(e.target.value),
               placeholder: 'Ej. Nequi, Bancolombia, Caja',
+              style: { padding: '0.875rem 1rem' },
               className:
                 'w-full p-3.5 bg-gray-50 dark:bg-gray-800 rounded-2xl outline-none font-bold dark:text-white border-2 border-transparent focus:border-[#E32636]',
               required: true,
@@ -2983,6 +3999,7 @@ function TabCapital({
               value: newAccountInitialBalance,
               onChange: (e) => setNewAccountInitialBalance(e.target.value),
               placeholder: '0.00',
+              style: { padding: '0.875rem 1rem' },
               className:
                 'w-full p-3.5 bg-gray-50 dark:bg-gray-800 rounded-2xl outline-none font-black text-lg dark:text-white border-2 border-transparent focus:border-[#E32636]'
             })
@@ -3022,6 +4039,7 @@ function TabCapital({
                 setEditingAccount(
                   Object.assign({}, editingAccount, { name: e.target.value })
                 ),
+              style: { padding: '0.875rem 1rem' },
               className:
                 'w-full p-3.5 bg-gray-50 dark:bg-gray-800 rounded-2xl outline-none font-bold dark:text-white border-2 border-transparent focus:border-[#E32636]',
               required: true
@@ -3054,7 +4072,7 @@ function TabCapital({
                   setEditingAccount(
                     Object.assign({}, editingAccount, { balance: e.target.value })
                   ),
-                style: { paddingLeft: '2.25rem' },
+                style: { padding: '0.875rem 1rem 0.875rem 2.25rem' },
                 className:
                   'w-full p-3.5 bg-gray-50 dark:bg-gray-800 rounded-2xl outline-none font-black text-xl dark:text-white border-2 border-transparent focus:border-[#E32636]',
                 required: true
@@ -3102,6 +4120,7 @@ function TabCapital({
               value: sourceNameInput,
               onChange: (e) => setSourceNameInput(e.target.value),
               placeholder: 'Ej. Salario, Pago, Freelance',
+              style: { padding: '0.875rem 1rem' },
               className:
                 'w-full p-3.5 bg-gray-50 dark:bg-gray-800 rounded-2xl outline-none font-bold dark:text-white border-2 border-transparent focus:border-green-500',
               required: true,
@@ -3121,6 +4140,7 @@ function TabCapital({
               {
                 value: sourceAccountInput,
                 onChange: (e) => setSourceAccountInput(e.target.value),
+                style: { padding: '0.875rem 1rem' },
                 className:
                   'w-full p-3.5 bg-gray-50 dark:bg-gray-800 rounded-2xl outline-none font-bold dark:text-white border-2 border-transparent focus:border-green-500'
               },
@@ -3142,7 +4162,7 @@ function TabCapital({
 }
 
 // ============================================================================
-// MÓDULO 5: VISTA CONFIGURACIÓN (PREFERENCIAS + BACKUP Y PORTABILIDAD .JSON)
+// MÓDULO 5: VISTA CONFIGURACIÓN (PREFERENCIAS + BACKUP MULTIPLATAFORMA .JSON)
 // ============================================================================
 function TabConfiguracion({
   darkMode,
@@ -3161,6 +4181,15 @@ function TabConfiguracion({
   const fileInputRef = useRef(null);
   const [showDeleteProfileModal, setShowDeleteProfileModal] = useState(false);
   const [deleteConfirmText, setDeleteConfirmText] = useState('');
+  const [isExporting, setIsExporting] = useState(false);
+
+  // Respaldo manual en caso de WebView Android sin plugins nativos de archivo
+  const [manualBackupModal, setManualBackupModal] = useState(null);
+  const [copiedBackup, setCopiedBackup] = useState(false);
+
+  // Modal de importación (por archivo .json o pegando el código JSON)
+  const [showImportModal, setShowImportModal] = useState(false);
+  const [pastedJsonText, setPastedJsonText] = useState('');
 
   const scalePercent = Math.round(((appScale - 12) / (22 - 12)) * 100);
   const isDeletePhraseValid = deleteConfirmText.trim().toLowerCase() === 'borrar perfil';
@@ -3175,8 +4204,14 @@ function TabConfiguracion({
     }
   };
 
-  // Exportar perfil completo en formato hestia-backup-YYYY-MM-DD.json
-  const handleExportProfile = () => {
+  // Exportar perfil completo multiplataforma (Navegador Web + Capacitor Android WebView)
+  const handleExportProfile = async () => {
+    if (isExporting) return;
+    setIsExporting(true);
+
+    const fileName = `hestia-backup-${getTodayLocalISO()}.json`;
+    let jsonString = '';
+
     try {
       const payload = {
         app: 'Hestia',
@@ -3184,79 +4219,254 @@ function TabConfiguracion({
         exportedAt: new Date().toISOString(),
         data: appState
       };
+      jsonString = JSON.stringify(payload, null, 2);
+    } catch (serializeErr) {
+      setIsExporting(false);
+      showToast('No se pudieron serializar los datos del perfil', 'error');
+      return;
+    }
 
-      const jsonString = JSON.stringify(payload, null, 2);
-      const blob = new Blob([jsonString], { type: 'application/json' });
+    try {
+      // 1. FLUJO NATIVO CAPACITOR / ANDROID WEBVIEW
+      if (isCapacitorNativeEnvironment()) {
+        const cap = window.Capacitor;
+        const plugins = (cap && cap.Plugins) || {};
+        const Filesystem = plugins.Filesystem || window.CapacitorFilesystem;
+        const Share = plugins.Share || window.CapacitorShare;
+
+        if (Filesystem && typeof Filesystem.writeFile === 'function') {
+          try {
+            // Escribir en directorio CACHE (no requiere permisos de almacenamiento en Android 10+)
+            const writeResult = await Filesystem.writeFile({
+              path: fileName,
+              data: jsonString,
+              directory: 'CACHE',
+              encoding: 'utf8',
+              recursive: true
+            });
+
+            let fileUri = writeResult && writeResult.uri ? writeResult.uri : '';
+            if (!fileUri && typeof Filesystem.getUri === 'function') {
+              const uriResult = await Filesystem.getUri({
+                path: fileName,
+                directory: 'CACHE'
+              });
+              fileUri = uriResult && uriResult.uri ? uriResult.uri : '';
+            }
+
+            // Si @capacitor/share está disponible, abrir hoja nativa para guardar en Descargas/Drive o compartir
+            if (Share && typeof Share.share === 'function' && fileUri) {
+              try {
+                await Share.share({
+                  title: fileName,
+                  text: 'Respaldo de perfil financiero Hestia (.json)',
+                  url: fileUri,
+                  dialogTitle: 'Guardar o compartir respaldo (.json)'
+                });
+                showToast(`Respaldo exportado: ${fileName}`, 'success');
+                return;
+              } catch (shareErr) {
+                if (isUserCancellationError(shareErr)) {
+                  showToast('Exportación cancelada por el usuario', 'info');
+                  return;
+                }
+                throw shareErr;
+              }
+            }
+
+            // Si Share no está disponible, intentar guardar en DOCUMENTS como alternativa nativa
+            await Filesystem.writeFile({
+              path: fileName,
+              data: jsonString,
+              directory: 'DOCUMENTS',
+              encoding: 'utf8',
+              recursive: true
+            });
+            showToast(`Respaldo guardado en Documentos: ${fileName}`, 'success');
+            return;
+          } catch (nativeErr) {
+            if (isUserCancellationError(nativeErr)) {
+              showToast('Exportación cancelada por el usuario', 'info');
+              return;
+            }
+            console.warn('Fallo en plugins nativos Capacitor, intentando fallback compatible:', nativeErr);
+          }
+        }
+
+        // Fallback 1 en Android WebView: Web Share API con File (Android System WebView moderno)
+        if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+          try {
+            const jsonFile = new File([jsonString], fileName, { type: 'application/json' });
+            if (!navigator.canShare || navigator.canShare({ files: [jsonFile] })) {
+              await navigator.share({
+                title: fileName,
+                text: 'Respaldo de perfil financiero Hestia',
+                files: [jsonFile]
+              });
+              showToast(`Respaldo compartido: ${fileName}`, 'success');
+              return;
+            }
+          } catch (webShareErr) {
+            if (isUserCancellationError(webShareErr)) {
+              showToast('Exportación cancelada por el usuario', 'info');
+              return;
+            }
+          }
+        }
+
+        // Fallback 2 en Android WebView sin plugins nativos: Modal de copia/descarga segura
+        setCopiedBackup(false);
+        setManualBackupModal({ fileName: fileName, content: jsonString });
+        showToast('Usa las opciones de guardado manual en pantalla', 'info');
+        return;
+      }
+
+      // 2. FLUJO ESTÁNDAR EN NAVEGADOR WEB / ESCRITORIO
+      const blob = new Blob([jsonString], { type: 'application/json;charset=utf-8' });
       const url = URL.createObjectURL(blob);
 
-      const fileName = `hestia-backup-${getTodayLocalISO()}.json`;
       const a = document.createElement('a');
       a.href = url;
       a.download = fileName;
+      a.style.display = 'none';
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
-      URL.revokeObjectURL(url);
 
-      showToast(`Respaldo descargado: ${fileName}`, 'success');
-    } catch (error) {
-      showToast('Error al generar el archivo de respaldo', 'error');
+      // Liberación diferida para evitar cortes en navegadores móviles
+      setTimeout(() => {
+        try {
+          URL.revokeObjectURL(url);
+        } catch (revokeErr) {}
+      }, 60000);
+
+      showToast(`Perfil exportado: ${fileName}`, 'success');
+    } catch (err) {
+      console.error('Error al exportar perfil:', err);
+      setCopiedBackup(false);
+      setManualBackupModal({ fileName: fileName, content: jsonString });
+      showToast('Descarga directa bloqueada; usa el respaldo manual', 'info');
+    } finally {
+      setIsExporting(false);
     }
   };
 
-  // Validación e importación de perfil .json
+  const handleCopyManualBackup = async () => {
+    if (!manualBackupModal || !manualBackupModal.content) return;
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(manualBackupModal.content);
+        setCopiedBackup(true);
+        showToast('Respaldo JSON copiado al portapapeles', 'success');
+        return;
+      }
+    } catch (err) {}
+
+    try {
+      const tempArea = document.createElement('textarea');
+      tempArea.value = manualBackupModal.content;
+      tempArea.style.position = 'fixed';
+      tempArea.style.opacity = '0';
+      document.body.appendChild(tempArea);
+      tempArea.focus();
+      tempArea.select();
+      document.execCommand('copy');
+      document.body.removeChild(tempArea);
+      setCopiedBackup(true);
+      showToast('Respaldo JSON copiado al portapapeles', 'success');
+    } catch (fallbackErr) {
+      showToast('Selecciona el texto y cópialo manualmente', 'info');
+    }
+  };
+
+  // Validación e importación unificada (desde archivo .json o código pegado)
+  const processJsonBackupString = (rawText) => {
+    try {
+      const cleaned = String(rawText || '').trim();
+      if (!cleaned) {
+        throw new Error('Pega el código JSON o selecciona un archivo primero.');
+      }
+
+      const parsed = JSON.parse(cleaned);
+      if (!parsed || typeof parsed !== 'object') {
+        throw new Error('El contenido no es un objeto JSON válido.');
+      }
+
+      const candidate = parsed.data && typeof parsed.data === 'object' ? parsed.data : parsed;
+
+      const hasValidStructure =
+        Array.isArray(candidate.expenses) ||
+        Array.isArray(candidate.incomes) ||
+        Array.isArray(candidate.methods);
+
+      if (!hasValidStructure) {
+        throw new Error(
+          'Esquema inválido: el código no corresponde a un respaldo de Hestia.'
+        );
+      }
+
+      const expCount = Array.isArray(candidate.expenses) ? candidate.expenses.length : 0;
+      const incCount = Array.isArray(candidate.incomes) ? candidate.incomes.length : 0;
+      const accCount = Array.isArray(candidate.methods) ? candidate.methods.length : 0;
+
+      setShowImportModal(false);
+      setPastedJsonText('');
+
+      requestConfirm({
+        title: 'Restaurar Perfil (.json)',
+        message: `Se detectaron ${accCount} cuentas, ${incCount} ingresos y ${expCount} gastos. Al continuar, se sobrescribirán tus datos locales actuales. ¿Deseas continuar?`,
+        confirmLabel: 'Sobrescribir y Restaurar',
+        danger: true,
+        onConfirm: () => {
+          onImportProfile(candidate);
+        }
+      });
+    } catch (err) {
+      showToast(err.message || 'Código o archivo JSON inválido o corrupto', 'error');
+    }
+  };
+
   const handleFileSelected = (e) => {
     const file = e.target.files && e.target.files[0];
     if (!file) return;
 
     const reader = new FileReader();
     reader.onload = (event) => {
-      try {
-        const parsed = JSON.parse(event.target.result);
-        if (!parsed || typeof parsed !== 'object') {
-          throw new Error('El archivo no contiene un objeto JSON válido.');
-        }
-
-        const candidate = parsed.data && typeof parsed.data === 'object' ? parsed.data : parsed;
-
-        const hasValidStructure =
-          Array.isArray(candidate.expenses) ||
-          Array.isArray(candidate.incomes) ||
-          Array.isArray(candidate.methods);
-
-        if (!hasValidStructure) {
-          throw new Error(
-            'Esquema inválido: el archivo no corresponde a un respaldo de Hestia.'
-          );
-        }
-
-        const expCount = Array.isArray(candidate.expenses) ? candidate.expenses.length : 0;
-        const incCount = Array.isArray(candidate.incomes) ? candidate.incomes.length : 0;
-        const accCount = Array.isArray(candidate.methods) ? candidate.methods.length : 0;
-
-        requestConfirm({
-          title: 'Restaurar Perfil (.json)',
-          message: `Se detectaron ${accCount} cuentas, ${incCount} ingresos y ${expCount} gastos. Al continuar, se sobrescribirán tus datos locales actuales. ¿Deseas continuar?`,
-          confirmLabel: 'Sobrescribir y Restaurar',
-          danger: true,
-          onConfirm: () => {
-            onImportProfile(candidate);
-          }
-        });
-      } catch (err) {
-        showToast(err.message || 'Archivo JSON inválido o corrupto', 'error');
-      } finally {
-        if (fileInputRef.current) {
-          fileInputRef.current.value = '';
-        }
+      processJsonBackupString(event.target.result);
+      if (fileInputRef.current) {
+        fileInputRef.current.value = '';
       }
     };
 
     reader.onerror = () => {
       showToast('No se pudo leer el archivo seleccionado', 'error');
+      if (fileInputRef.current) {
+        fileInputRef.current.value = '';
+      }
     };
 
     reader.readAsText(file);
+  };
+
+  const handlePasteFromClipboard = async () => {
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.readText === 'function') {
+        const text = await navigator.clipboard.readText();
+        if (text && text.trim()) {
+          setPastedJsonText(text);
+          showToast('Código pegado desde el portapapeles', 'success');
+          return;
+        }
+      }
+      showToast('Mantén presionado el cuadro de texto y toca "Pegar"', 'info');
+    } catch (err) {
+      showToast('Mantén presionado el cuadro de texto y toca "Pegar"', 'info');
+    }
+  };
+
+  const handleImportPastedSubmit = (e) => {
+    e.preventDefault();
+    processJsonBackupString(pastedJsonText);
   };
 
   return React.createElement(
@@ -3273,7 +4483,7 @@ function TabConfiguracion({
       'div',
       {
         className:
-          'bg-white dark:bg-gray-900 rounded-3xl p-5 shadow-sm border border-gray-200 dark:border-gray-800 space-y-6'
+          'bg-white dark:bg-gray-900 rounded-3xl p-5 shadow-sm border border-gray-200 dark:border-gray-800 space-y-6 hx-card'
       },
       React.createElement(
         'div',
@@ -3402,8 +4612,8 @@ function TabConfiguracion({
             onChange: (e) => setAppScale(Number(e.target.value)),
             style: {
               background: `linear-gradient(to right, #E32636 0%, #E32636 ${scalePercent}%, ${
-                darkMode ? '#374151' : '#e5e7eb'
-              } ${scalePercent}%, ${darkMode ? '#374151' : '#e5e7eb'} 100%)`
+                darkMode ? '#4A4142' : '#E3DCD9'
+              } ${scalePercent}%, ${darkMode ? '#4A4142' : '#E3DCD9'} 100%)`
             },
             className: 'hestia-slider'
           })
@@ -3423,7 +4633,7 @@ function TabConfiguracion({
       'div',
       {
         className:
-          'bg-white dark:bg-gray-900 rounded-3xl p-5 shadow-sm border border-gray-200 dark:border-gray-800 space-y-4'
+          'bg-white dark:bg-gray-900 rounded-3xl p-5 shadow-sm border border-gray-200 dark:border-gray-800 space-y-4 hx-card'
       },
       React.createElement(
         'div',
@@ -3446,17 +4656,24 @@ function TabConfiguracion({
         React.createElement(
           'button',
           {
+            type: 'button',
+            disabled: isExporting,
             onClick: handleExportProfile,
-            className:
-              'flex items-center justify-center gap-2 bg-gray-900 dark:bg-gray-800 hover:bg-gray-800 dark:hover:bg-gray-700 text-white font-black text-xs py-3.5 px-4 rounded-2xl border border-gray-700 transition active:scale-95'
+            className: `flex items-center justify-center gap-2 bg-gray-900 dark:bg-gray-800 hover:bg-gray-800 dark:hover:bg-gray-700 text-white font-black text-xs py-3.5 px-4 rounded-2xl border border-gray-700 transition active:scale-95 ${
+              isExporting ? 'opacity-40 cursor-not-allowed' : ''
+            }`
           },
           React.createElement(Download, { size: 16, className: 'text-green-400' }),
-          React.createElement('span', null, 'Exportar Perfil (.json)')
+          React.createElement('span', null, isExporting ? 'Exportando...' : 'Exportar Perfil (.json)')
         ),
         React.createElement(
           'button',
           {
-            onClick: () => fileInputRef.current && fileInputRef.current.click(),
+            type: 'button',
+            onClick: () => {
+              setPastedJsonText('');
+              setShowImportModal(true);
+            },
             className:
               'flex items-center justify-center gap-2 bg-[#E32636] hover:bg-red-700 text-white font-black text-xs py-3.5 px-4 rounded-2xl shadow-md transition active:scale-95'
           },
@@ -3473,12 +4690,185 @@ function TabConfiguracion({
       )
     ),
 
+    // Modal de importación: archivo .json o pegar código JSON directamente
+    showImportModal &&
+      React.createElement(
+        Modal,
+        {
+          title: 'Importar Perfil',
+          onClose: () => {
+            setShowImportModal(false);
+            setPastedJsonText('');
+          }
+        },
+        React.createElement(
+          'div',
+          { className: 'space-y-4' },
+          React.createElement(
+            'div',
+            { className: 'space-y-2' },
+            React.createElement(
+              'p',
+              { className: 'text-xs text-gray-500 dark:text-gray-300 leading-relaxed' },
+              'Selecciona un archivo de respaldo ',
+              React.createElement('strong', { className: 'text-gray-800 dark:text-white' }, '.json'),
+              ' desde tu dispositivo o pega el código generado por Hestia:'
+            ),
+            React.createElement(
+              'button',
+              {
+                type: 'button',
+                onClick: () => fileInputRef.current && fileInputRef.current.click(),
+                style: { padding: '0.85rem 1rem' },
+                className:
+                  'w-full flex items-center justify-center gap-2 bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 text-gray-800 dark:text-white font-black text-xs rounded-2xl border border-gray-200 dark:border-gray-700 transition active:scale-95'
+              },
+              React.createElement(Upload, { size: 16, className: 'text-[#E32636]' }),
+              React.createElement('span', null, 'Seleccionar archivo (.json)')
+            )
+          ),
+
+          React.createElement(
+            'div',
+            { className: 'flex items-center gap-3 py-1' },
+            React.createElement('div', { className: 'flex-1 h-px bg-gray-200 dark:bg-gray-800' }),
+            React.createElement(
+              'span',
+              { className: 'text-[10px] font-bold uppercase tracking-wider text-gray-400' },
+              'o pega el código'
+            ),
+            React.createElement('div', { className: 'flex-1 h-px bg-gray-200 dark:bg-gray-800' })
+          ),
+
+          React.createElement(
+            'form',
+            { onSubmit: handleImportPastedSubmit, className: 'space-y-3' },
+            React.createElement(
+              'div',
+              { className: 'flex items-center justify-between gap-2' },
+              React.createElement(
+                'label',
+                { className: 'text-[11px] font-bold uppercase text-gray-400' },
+                'Código de respaldo (JSON)'
+              ),
+              React.createElement(
+                'button',
+                {
+                  type: 'button',
+                  onClick: handlePasteFromClipboard,
+                  className:
+                    'inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-200 font-bold text-[11px] transition'
+                },
+                React.createElement(ClipboardPaste, { size: 13, className: 'text-green-500' }),
+                React.createElement('span', null, 'Pegar del portapapeles')
+              )
+            ),
+            React.createElement('textarea', {
+              value: pastedJsonText,
+              onChange: (e) => setPastedJsonText(e.target.value),
+              rows: 6,
+              placeholder: '{"app": "Hestia", "schemaVersion": 2, "data": { ... }}',
+              style: { padding: '0.875rem 1rem' },
+              className:
+                'w-full bg-gray-50 dark:bg-gray-800 rounded-2xl text-xs font-mono dark:text-gray-100 border-2 border-gray-200 dark:border-gray-700 focus:border-[#E32636] outline-none transition-colors'
+            }),
+            React.createElement(
+              'div',
+              { className: 'flex gap-2.5 pt-1' },
+              React.createElement(
+                'button',
+                {
+                  type: 'button',
+                  onClick: () => {
+                    setShowImportModal(false);
+                    setPastedJsonText('');
+                  },
+                  className:
+                    'flex-1 py-3 px-4 rounded-2xl font-bold text-xs bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700 transition'
+                },
+                'Cancelar'
+              ),
+              React.createElement(
+                'button',
+                {
+                  type: 'submit',
+                  disabled: !pastedJsonText.trim(),
+                  className: `flex-1 py-3 px-4 rounded-2xl font-black text-xs text-white transition ${
+                    pastedJsonText.trim()
+                      ? 'bg-[#E32636] hover:bg-red-700 shadow-lg active:scale-95'
+                      : 'bg-[#E32636] opacity-40 cursor-not-allowed'
+                  }`
+                },
+                'Restaurar Código'
+              )
+            )
+          )
+        )
+      ),
+
+    // Modal de respaldo manual en WebView sin puente de archivos nativo
+    manualBackupModal &&
+      React.createElement(
+        Modal,
+        {
+          title: 'Respaldo de Perfil (.json)',
+          onClose: () => setManualBackupModal(null)
+        },
+        React.createElement(
+          'div',
+          { className: 'space-y-4' },
+          React.createElement(
+            'p',
+            { className: 'text-xs text-gray-500 dark:text-gray-300 leading-relaxed' },
+            'Copia el contenido de tu respaldo ',
+            React.createElement('strong', { className: 'text-white' }, manualBackupModal.fileName),
+            ' para guardarlo en tus notas, correo o archivo:'
+          ),
+          React.createElement('textarea', {
+            readOnly: true,
+            value: manualBackupModal.content,
+            rows: 6,
+            onFocus: (e) => e.target.select(),
+            style: { padding: '0.875rem 1rem' },
+            className:
+              'w-full p-3 bg-gray-50 dark:bg-gray-800 rounded-2xl text-[11px] font-mono dark:text-gray-200 border border-gray-200 dark:border-gray-700 outline-none'
+          }),
+          React.createElement(
+            'div',
+            { className: 'flex gap-2.5' },
+            React.createElement(
+              'button',
+              {
+                type: 'button',
+                onClick: () => setManualBackupModal(null),
+                className:
+                  'flex-1 py-3 rounded-2xl font-bold text-xs bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300'
+              },
+              'Cerrar'
+            ),
+            React.createElement(
+              'button',
+              {
+                type: 'button',
+                onClick: handleCopyManualBackup,
+                className:
+                  'flex-1 py-3 rounded-2xl font-black text-xs text-white bg-green-600 hover:bg-green-700 flex items-center justify-center gap-1.5'
+              },
+              copiedBackup
+                ? React.createElement(Check, { size: 15 })
+                : React.createElement(CopyIcon, { size: 15 }),
+              React.createElement('span', null, copiedBackup ? 'Copiado' : 'Copiar JSON')
+            )
+          )
+        )
+      ),
+
     // Acerca de la App
     React.createElement(
       'div',
       {
         className:
-          'bg-white dark:bg-gray-900 rounded-3xl p-5 shadow-sm border border-gray-200 dark:border-gray-800'
+          'bg-white dark:bg-gray-900 rounded-3xl p-5 shadow-sm border border-gray-200 dark:border-gray-800 hx-card'
       },
       React.createElement(
         'div',
@@ -3501,7 +4891,7 @@ function TabConfiguracion({
       'div',
       {
         className:
-          'bg-white dark:bg-gray-900 rounded-3xl p-5 shadow-sm border border-red-500/30 space-y-3'
+          'bg-white dark:bg-gray-900 rounded-3xl p-5 shadow-sm border border-red-500/30 space-y-3 hx-card'
       },
       React.createElement(
         'div',
@@ -3525,6 +4915,7 @@ function TabConfiguracion({
             setDeleteConfirmText('');
             setShowDeleteProfileModal(true);
           },
+          style: { padding: '0.875rem 1.25rem' },
           className:
             'w-full flex items-center justify-center gap-2 bg-red-500/10 hover:bg-[#E32636] text-[#E32636] hover:text-white font-black text-xs py-3.5 px-4 rounded-2xl border border-red-500/30 transition active:scale-95'
         },
@@ -3533,7 +4924,6 @@ function TabConfiguracion({
       )
     ),
 
-    // Modal de confirmación con escritura exacta de "borrar perfil"
     showDeleteProfileModal &&
       React.createElement(
         Modal,
@@ -3549,7 +4939,7 @@ function TabConfiguracion({
           { onSubmit: handleConfirmDeleteProfile, className: 'space-y-4' },
           React.createElement(
             'div',
-            { className: 'flex items-start gap-3 p-3 rounded-2xl bg-red-500/10 text-[#E32636]' },
+            { className: 'flex items-start gap-3 p-3.5 rounded-2xl bg-red-500/10 text-[#E32636]' },
             React.createElement(AlertTriangle, { size: 20, className: 'shrink-0 mt-0.5' }),
             React.createElement(
               'p',
@@ -3562,11 +4952,11 @@ function TabConfiguracion({
             null,
             React.createElement(
               'label',
-              { className: 'text-xs text-gray-500 dark:text-gray-300 block mb-1.5' },
+              { className: 'text-xs text-gray-500 dark:text-gray-300 block mb-2' },
               'Para confirmar, escribe exactamente ',
               React.createElement(
                 'strong',
-                { className: 'text-[#E32636] font-black select-all' },
+                { className: 'text-[#E32636] font-black select-all px-1' },
                 'borrar perfil'
               ),
               ':'
@@ -3577,8 +4967,9 @@ function TabConfiguracion({
               onChange: (e) => setDeleteConfirmText(e.target.value),
               placeholder: 'borrar perfil',
               autoFocus: true,
+              style: { padding: '0.875rem 1.1rem' },
               className:
-                'w-full p-3.5 bg-gray-50 dark:bg-gray-800 rounded-2xl outline-none font-bold text-sm dark:text-white border-2 border-transparent focus:border-[#E32636]'
+                'w-full px-4 py-3.5 bg-gray-50 dark:bg-gray-800 rounded-2xl outline-none font-bold text-sm dark:text-white border-2 border-transparent focus:border-[#E32636]'
             })
           ),
           React.createElement(
@@ -3593,7 +4984,7 @@ function TabConfiguracion({
                   setDeleteConfirmText('');
                 },
                 className:
-                  'flex-1 py-3 rounded-2xl font-bold text-xs bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700 transition'
+                  'flex-1 py-3 px-4 rounded-2xl font-bold text-xs bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700 transition'
               },
               'Cancelar'
             ),
@@ -3602,7 +4993,7 @@ function TabConfiguracion({
               {
                 type: 'submit',
                 disabled: !isDeletePhraseValid,
-                className: `flex-1 py-3 rounded-2xl font-black text-xs text-white transition ${
+                className: `flex-1 py-3 px-4 rounded-2xl font-black text-xs text-white transition ${
                   isDeletePhraseValid
                     ? 'bg-[#E32636] hover:bg-red-700 shadow-lg active:scale-95'
                     : 'bg-[#E32636] opacity-40 cursor-not-allowed'
@@ -3671,170 +5062,171 @@ function ExpenseFormModal({
     });
   };
 
-  return React.createElement(
-    'div',
-    {
-      className:
-        'fixed inset-0 bg-black/75 z-[60] flex items-center justify-center backdrop-blur-sm p-4'
-    },
+  return renderModalPortal(
     React.createElement(
       'div',
       {
-        className:
-          'bg-white dark:bg-gray-900 w-full max-w-md rounded-3xl p-6 shadow-2xl border border-gray-200 dark:border-gray-800 max-h-[90vh] overflow-y-auto'
+        className: 'hx-portal-scope hx-backdrop z-[60]'
       },
       React.createElement(
         'div',
-        { className: 'flex justify-between items-center mb-6' },
-        React.createElement(
-          'h2',
-          { className: 'text-xl font-black dark:text-white flex items-center gap-2' },
-          expense
-            ? React.createElement(Edit2, { className: 'text-[#E32636]', size: 20 })
-            : React.createElement(Plus, { className: 'text-[#E32636]', size: 20 }),
-          React.createElement('span', null, expense ? 'Editar Gasto' : 'Nuevo Gasto')
-        ),
-        React.createElement(
-          'button',
-          {
-            onClick: onClose,
-            className: 'p-2 bg-gray-100 dark:bg-gray-800 rounded-full text-gray-500 hover:text-gray-300'
-          },
-          React.createElement(X, { size: 20 })
-        )
-      ),
-
-      React.createElement(
-        'form',
-        { onSubmit: handleSubmit, className: 'space-y-4' },
+        {
+          className:
+            'bg-white dark:bg-gray-900 w-full max-w-md rounded-3xl p-6 shadow-2xl border border-gray-200 dark:border-gray-800 max-h-[90vh] overflow-y-auto hx-modal'
+        },
         React.createElement(
           'div',
-          { className: 'flex space-x-2' },
+          { className: 'flex justify-between items-center mb-6' },
           React.createElement(
-            'div',
-            { className: 'flex-1 relative' },
-            React.createElement(
-              'span',
-              {
-                style: { left: '0.95rem' },
-                className: 'absolute top-1/2 -translate-y-1/2 text-gray-400 font-bold pointer-events-none'
-              },
-              '$'
-            ),
-            React.createElement('input', {
-              type: 'number',
-              step: '0.01',
-              inputMode: 'decimal',
-              value: amount,
-              onChange: (e) => setAmount(e.target.value),
-              required: true,
-              placeholder: '0.00',
-              style: { paddingLeft: '2.25rem' },
-              className:
-                'w-full bg-gray-50 dark:bg-gray-800 border-2 border-transparent focus:border-[#E32636] rounded-2xl py-4 pr-4 text-xl font-black outline-none dark:text-white transition-all'
-            })
+            'h2',
+            { className: 'text-xl font-black dark:text-white flex items-center gap-2' },
+            expense
+              ? React.createElement(Edit2, { className: 'text-[#E32636]', size: 20 })
+              : React.createElement(Plus, { className: 'text-[#E32636]', size: 20 }),
+            React.createElement('span', null, expense ? 'Editar Gasto' : 'Nuevo Gasto')
           ),
           React.createElement(
             'button',
             {
-              type: 'button',
-              onClick: () => setShowCalc(true),
-              className:
-                'bg-gray-100 dark:bg-gray-800 px-4 rounded-2xl text-[#E32636] border-2 border-transparent hover:border-[#E32636] transition-colors'
+              onClick: onClose,
+              className: 'p-2 bg-gray-100 dark:bg-gray-800 rounded-full text-gray-500 hover:text-gray-300'
             },
-            React.createElement(Calculator, { size: 24 })
+            React.createElement(X, { size: 20 })
           )
         ),
 
-        React.createElement('input', {
-          type: 'text',
-          value: description,
-          onChange: (e) => setDescription(e.target.value),
-          required: true,
-          placeholder: 'Descripción del gasto',
-          className:
-            'w-full bg-gray-50 dark:bg-gray-800 border-2 border-transparent focus:border-[#E32636] rounded-2xl p-4 outline-none dark:text-white transition-colors'
-        }),
-
         React.createElement(
-          'div',
-          { className: 'relative' },
-          React.createElement(Calendar, {
-            className: 'absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none',
-            size: 18
-          }),
+          'form',
+          { onSubmit: handleSubmit, className: 'space-y-4' },
+          React.createElement(
+            'div',
+            { className: 'flex space-x-2' },
+            React.createElement(
+              'div',
+              { className: 'flex-1 relative' },
+              React.createElement(
+                'span',
+                {
+                  style: { left: '0.95rem' },
+                  className: 'absolute top-1/2 -translate-y-1/2 text-gray-400 font-bold pointer-events-none'
+                },
+                '$'
+              ),
+              React.createElement('input', {
+                type: 'number',
+                step: '0.01',
+                inputMode: 'decimal',
+                value: amount,
+                onChange: (e) => setAmount(e.target.value),
+                required: true,
+                placeholder: '0.00',
+                style: { paddingLeft: '2.25rem' },
+                className:
+                  'w-full bg-gray-50 dark:bg-gray-800 border-2 border-transparent focus:border-[#E32636] rounded-2xl py-4 pr-4 text-xl font-black outline-none dark:text-white transition-all'
+              })
+            ),
+            React.createElement(
+              'button',
+              {
+                type: 'button',
+                onClick: () => setShowCalc(true),
+                className:
+                  'bg-gray-100 dark:bg-gray-800 px-4 rounded-2xl text-[#E32636] border-2 border-transparent hover:border-[#E32636] transition-colors'
+              },
+              React.createElement(Calculator, { size: 24 })
+            )
+          ),
+
           React.createElement('input', {
-            type: 'date',
-            value: date,
-            onChange: (e) => setDate(e.target.value),
+            type: 'text',
+            value: description,
+            onChange: (e) => setDescription(e.target.value),
+            required: true,
+            placeholder: 'Descripción del gasto',
             className:
-              'w-full bg-gray-50 dark:bg-gray-800 border-2 border-transparent focus:border-[#E32636] rounded-2xl p-4 pl-12 outline-none dark:text-white dark:[color-scheme:dark] transition-colors'
-          })
-        ),
-
-        React.createElement(
-          'div',
-          { className: 'grid grid-cols-3 gap-2 pt-2 w-full' },
-          React.createElement(FancyDropdown, {
-            label: 'Uso',
-            icon: Tag,
-            value: category,
-            onChange: setCategory,
-            options: categories,
-            setOptions: setCategories,
-            isCompact: true,
-            accentColor: '#E32636',
-            requestConfirm: requestConfirm
+              'w-full bg-gray-50 dark:bg-gray-800 border-2 border-transparent focus:border-[#E32636] rounded-2xl p-4 outline-none dark:text-white transition-colors'
           }),
-          React.createElement(FancyDropdown, {
-            label: 'Cuenta',
-            icon: CreditCard,
-            value: method,
-            onChange: setMethod,
-            options: methods,
-            setOptions: setMethods,
-            isCompact: true,
-            accentColor: '#E32636',
-            requestConfirm: requestConfirm
-          }),
-          React.createElement(FancyDropdown, {
-            label: 'Resp.',
-            icon: User,
-            value: responsible,
-            onChange: setResponsible,
-            options: responsibles,
-            setOptions: setResponsibles,
-            isCompact: true,
-            accentColor: '#E32636',
-            requestConfirm: requestConfirm
-          })
-        ),
 
-        React.createElement(
-          'button',
-          {
-            type: 'submit',
-            className:
-              'w-full bg-[#E32636] text-white font-black text-base py-4 rounded-2xl shadow-xl hover:bg-red-700 active:scale-95 transition-all mt-4'
-          },
-          expense ? 'ACTUALIZAR GASTO' : 'REGISTRAR GASTO'
+          React.createElement(
+            'div',
+            { className: 'relative' },
+            React.createElement(Calendar, {
+              className: 'absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none',
+              size: 18
+            }),
+            React.createElement('input', {
+              type: 'date',
+              value: date,
+              onChange: (e) => setDate(e.target.value),
+              className:
+                'w-full bg-gray-50 dark:bg-gray-800 border-2 border-transparent focus:border-[#E32636] rounded-2xl p-4 pl-12 outline-none dark:text-white dark:[color-scheme:dark] transition-colors'
+            })
+          ),
+
+          React.createElement(
+            'div',
+            { className: 'grid grid-cols-3 gap-2 pt-2 w-full' },
+            React.createElement(FancyDropdown, {
+              label: 'Uso',
+              icon: Tag,
+              value: category,
+              onChange: setCategory,
+              options: categories,
+              setOptions: setCategories,
+              isCompact: true,
+              accentColor: '#E32636',
+              requestConfirm: requestConfirm
+            }),
+            React.createElement(FancyDropdown, {
+              label: 'Cuenta',
+              icon: CreditCard,
+              value: method,
+              onChange: setMethod,
+              options: methods,
+              setOptions: setMethods,
+              isCompact: true,
+              accentColor: '#E32636',
+              requestConfirm: requestConfirm
+            }),
+            React.createElement(FancyDropdown, {
+              label: 'Resp.',
+              icon: User,
+              value: responsible,
+              onChange: setResponsible,
+              options: responsibles,
+              setOptions: setResponsibles,
+              isCompact: true,
+              accentColor: '#E32636',
+              requestConfirm: requestConfirm
+            })
+          ),
+
+          React.createElement(
+            'button',
+            {
+              type: 'submit',
+              className:
+                'w-full bg-[#E32636] text-white font-black text-base py-4 rounded-2xl shadow-xl hover:bg-red-700 active:scale-95 transition-all mt-4'
+            },
+            expense ? 'ACTUALIZAR GASTO' : 'REGISTRAR GASTO'
+          )
         )
-      )
-    ),
+      ),
 
-    showCalc &&
-      React.createElement(CalculatorModal, {
-        onResult: (val) => {
-          setAmount(val.toString());
-          setShowCalc(false);
-        },
-        onClose: () => setShowCalc(false)
-      })
+      showCalc &&
+        React.createElement(CalculatorModal, {
+          onResult: (val) => {
+            setAmount(val.toString());
+            setShowCalc(false);
+          },
+          onClose: () => setShowCalc(false)
+        })
+    )
   );
 }
 
 // ============================================================================
-// FORMULARIO MODAL: NUEVO / EDITAR INGRESO (VINCULADO A FUENTES Y CUENTAS)
+// FORMULARIO MODAL: NUEVO / EDITAR INGRESO
 // ============================================================================
 function IncomeFormModal({
   income,
@@ -3870,7 +5262,6 @@ function IncomeFormModal({
   );
   const [showCalc, setShowCalc] = useState(false);
 
-  // Al cambiar la Fuente de ingreso, sugiere automáticamente su cuenta destino vinculada
   const handleSourceChange = (selectedSourceName) => {
     setSource(selectedSourceName);
     const matched = incomeSources.find((s) => s.name === selectedSourceName);
@@ -3879,7 +5270,6 @@ function IncomeFormModal({
     }
   };
 
-  // Permite añadir una fuente nueva directamente desde el selector
   const handleAddSourceOption = (newName) => {
     const newObj = {
       id: `src-${Date.now()}`,
@@ -3912,179 +5302,172 @@ function IncomeFormModal({
     });
   };
 
-  return React.createElement(
-    'div',
-    {
-      className:
-        'fixed inset-0 bg-black/75 z-[60] flex items-center justify-center backdrop-blur-sm p-4'
-    },
+  return renderModalPortal(
     React.createElement(
       'div',
       {
-        className:
-          'bg-white dark:bg-gray-900 w-full max-w-md rounded-3xl p-6 shadow-2xl border border-gray-200 dark:border-gray-800 max-h-[90vh] overflow-y-auto'
+        className: 'hx-portal-scope hx-backdrop z-[60]'
       },
       React.createElement(
         'div',
-        { className: 'flex justify-between items-center mb-6' },
-        React.createElement(
-          'h2',
-          { className: 'text-xl font-black dark:text-white flex items-center gap-2' },
-          income
-            ? React.createElement(Edit2, { className: 'text-green-500', size: 20 })
-            : React.createElement(Plus, { className: 'text-green-500', size: 20 }),
-          React.createElement('span', null, income ? 'Editar Ingreso' : 'Nuevo Ingreso')
-        ),
-        React.createElement(
-          'button',
-          {
-            onClick: onClose,
-            className: 'p-2 bg-gray-100 dark:bg-gray-800 rounded-full text-gray-500 hover:text-gray-300'
-          },
-          React.createElement(X, { size: 20 })
-        )
-      ),
-
-      React.createElement(
-        'form',
-        { onSubmit: handleSubmit, className: 'space-y-4' },
+        {
+          className:
+            'bg-white dark:bg-gray-900 w-full max-w-md rounded-3xl p-6 shadow-2xl border border-gray-200 dark:border-gray-800 max-h-[90vh] overflow-y-auto hx-modal is-income'
+        },
         React.createElement(
           'div',
-          { className: 'flex space-x-2' },
+          { className: 'flex justify-between items-center mb-6' },
           React.createElement(
-            'div',
-            { className: 'flex-1 relative' },
-            React.createElement(
-              'span',
-              {
-                style: { left: '0.95rem' },
-                className: 'absolute top-1/2 -translate-y-1/2 text-gray-400 font-bold pointer-events-none'
-              },
-              '$'
-            ),
-            React.createElement('input', {
-              type: 'number',
-              step: '0.01',
-              inputMode: 'decimal',
-              value: amount,
-              onChange: (e) => setAmount(e.target.value),
-              required: true,
-              placeholder: '0.00',
-              style: { paddingLeft: '2.25rem' },
-              className:
-                'w-full bg-gray-50 dark:bg-gray-800 border-2 border-transparent focus:border-green-500 rounded-2xl py-4 pr-4 text-xl font-black outline-none dark:text-white transition-all'
-            })
+            'h2',
+            { className: 'text-xl font-black dark:text-white flex items-center gap-2' },
+            income
+              ? React.createElement(Edit2, { className: 'text-green-500', size: 20 })
+              : React.createElement(Plus, { className: 'text-green-500', size: 20 }),
+            React.createElement('span', null, income ? 'Editar Ingreso' : 'Nuevo Ingreso')
           ),
           React.createElement(
             'button',
             {
-              type: 'button',
-              onClick: () => setShowCalc(true),
-              className:
-                'bg-gray-100 dark:bg-gray-800 px-4 rounded-2xl text-green-500 border-2 border-transparent hover:border-green-500 transition-colors'
+              onClick: onClose,
+              className: 'p-2 bg-gray-100 dark:bg-gray-800 rounded-full text-gray-500 hover:text-gray-300'
             },
-            React.createElement(Calculator, { size: 24 })
+            React.createElement(X, { size: 20 })
           )
         ),
 
-        React.createElement('input', {
-          type: 'text',
-          value: description,
-          onChange: (e) => setDescription(e.target.value),
-          required: true,
-          placeholder: 'Descripción del ingreso',
-          className:
-            'w-full bg-gray-50 dark:bg-gray-800 border-2 border-transparent focus:border-green-500 rounded-2xl p-4 outline-none dark:text-white transition-colors'
-        }),
-
         React.createElement(
-          'div',
-          { className: 'relative' },
-          React.createElement(Calendar, {
-            className: 'absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none',
-            size: 18
-          }),
+          'form',
+          { onSubmit: handleSubmit, className: 'space-y-4' },
+          React.createElement(
+            'div',
+            { className: 'flex space-x-2' },
+            React.createElement(
+              'div',
+              { className: 'flex-1 relative' },
+              React.createElement(
+                'span',
+                {
+                  style: { left: '0.95rem' },
+                  className: 'absolute top-1/2 -translate-y-1/2 text-gray-400 font-bold pointer-events-none'
+                },
+                '$'
+              ),
+              React.createElement('input', {
+                type: 'number',
+                step: '0.01',
+                inputMode: 'decimal',
+                value: amount,
+                onChange: (e) => setAmount(e.target.value),
+                required: true,
+                placeholder: '0.00',
+                style: { paddingLeft: '2.25rem' },
+                className:
+                  'w-full bg-gray-50 dark:bg-gray-800 border-2 border-transparent focus:border-green-500 rounded-2xl py-4 pr-4 text-xl font-black outline-none dark:text-white transition-all'
+              })
+            ),
+            React.createElement(
+              'button',
+              {
+                type: 'button',
+                onClick: () => setShowCalc(true),
+                className:
+                  'bg-gray-100 dark:bg-gray-800 px-4 rounded-2xl text-green-500 border-2 border-transparent hover:border-green-500 transition-colors'
+              },
+              React.createElement(Calculator, { size: 24 })
+            )
+          ),
+
           React.createElement('input', {
-            type: 'date',
-            value: date,
-            onChange: (e) => setDate(e.target.value),
+            type: 'text',
+            value: description,
+            onChange: (e) => setDescription(e.target.value),
+            required: true,
+            placeholder: 'Descripción del ingreso (ej. Quincena, Bono)',
             className:
-              'w-full bg-gray-50 dark:bg-gray-800 border-2 border-transparent focus:border-green-500 rounded-2xl p-4 pl-12 outline-none dark:text-white dark:[color-scheme:dark] transition-colors'
-          })
-        ),
-
-        React.createElement(
-          'div',
-          { className: 'grid grid-cols-3 gap-2 pt-2 w-full' },
-          React.createElement(FancyDropdown, {
-            label: 'Fuente',
-            icon: Layers,
-            value: source,
-            onChange: handleSourceChange,
-            options: incomeSources.map((s) => s.name),
-            onCustomAdd: handleAddSourceOption,
-            onCustomRemove: handleRemoveSourceOption,
-            isCompact: true,
-            accentColor: '#16a34a',
-            requestConfirm: requestConfirm
+              'w-full bg-gray-50 dark:bg-gray-800 border-2 border-transparent focus:border-green-500 rounded-2xl p-4 outline-none dark:text-white transition-colors'
           }),
-          React.createElement(FancyDropdown, {
-            label: 'Cuenta',
-            icon: CreditCard,
-            value: method,
-            onChange: setMethod,
-            options: methods,
-            setOptions: setMethods,
-            isCompact: true,
-            accentColor: '#16a34a',
-            requestConfirm: requestConfirm
-          }),
-          React.createElement(FancyDropdown, {
-            label: 'Resp.',
-            icon: User,
-            value: responsible,
-            onChange: setResponsible,
-            options: responsibles,
-            setOptions: setResponsibles,
-            isCompact: true,
-            accentColor: '#16a34a',
-            requestConfirm: requestConfirm
-          })
-        ),
 
-        React.createElement(
-          'p',
-          { className: 'text-[11px] text-gray-400 text-center' },
-          'El monto se sumará automáticamente al saldo de ',
-          React.createElement('strong', { className: 'text-green-500' }, method),
-          '.'
-        ),
+          React.createElement(
+            'div',
+            { className: 'relative' },
+            React.createElement(Calendar, {
+              className: 'absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none',
+              size: 18
+            }),
+            React.createElement('input', {
+              type: 'date',
+              value: date,
+              onChange: (e) => setDate(e.target.value),
+              className:
+                'w-full bg-gray-50 dark:bg-gray-800 border-2 border-transparent focus:border-green-500 rounded-2xl p-4 pl-12 outline-none dark:text-white dark:[color-scheme:dark] transition-colors'
+            })
+          ),
 
-        React.createElement(
-          'button',
-          {
-            type: 'submit',
-            className:
-              'w-full bg-green-600 text-white font-black text-base py-4 rounded-2xl shadow-xl hover:bg-green-700 active:scale-95 transition-all mt-2'
-          },
-          income ? 'ACTUALIZAR INGRESO' : 'REGISTRAR INGRESO'
+          React.createElement(
+            'div',
+            { className: 'grid grid-cols-3 gap-2 pt-2 w-full' },
+            React.createElement(FancyDropdown, {
+              label: 'Fuente',
+              icon: Layers,
+              value: source,
+              onChange: handleSourceChange,
+              options: incomeSources.map((s) => s.name),
+              onCustomAdd: handleAddSourceOption,
+              onCustomRemove: handleRemoveSourceOption,
+              isCompact: true,
+              accentColor: '#16a34a',
+              requestConfirm: requestConfirm
+            }),
+            React.createElement(FancyDropdown, {
+              label: 'Cuenta',
+              icon: CreditCard,
+              value: method,
+              onChange: setMethod,
+              options: methods,
+              setOptions: setMethods,
+              isCompact: true,
+              accentColor: '#16a34a',
+              requestConfirm: requestConfirm
+            }),
+            React.createElement(FancyDropdown, {
+              label: 'Resp.',
+              icon: User,
+              value: responsible,
+              onChange: setResponsible,
+              options: responsibles,
+              setOptions: setResponsibles,
+              isCompact: true,
+              accentColor: '#16a34a',
+              requestConfirm: requestConfirm
+            })
+          ),
+
+          React.createElement(
+            'button',
+            {
+              type: 'submit',
+              className:
+                'w-full bg-green-600 text-white font-black text-base py-4 rounded-2xl shadow-xl hover:bg-green-700 active:scale-95 transition-all mt-4'
+            },
+            income ? 'ACTUALIZAR INGRESO' : 'REGISTRAR INGRESO'
+          )
         )
-      )
-    ),
+      ),
 
-    showCalc &&
-      React.createElement(CalculatorModal, {
-        onResult: (val) => {
-          setAmount(val.toString());
-          setShowCalc(false);
-        },
-        onClose: () => setShowCalc(false)
-      })
+      showCalc &&
+        React.createElement(CalculatorModal, {
+          onResult: (val) => {
+            setAmount(val.toString());
+            setShowCalc(false);
+          },
+          onClose: () => setShowCalc(false)
+        })
+    )
   );
 }
 
 // ============================================================================
-// SELECTOR DESPLEGABLE CON CREACIÓN RÁPIDA (FANCY DROPDOWN)
+// SELECTOR DESPLEGABLE INTERACTIVO (FANCY DROPDOWN)
 // ============================================================================
 function FancyDropdown({
   label,
@@ -4100,24 +5483,31 @@ function FancyDropdown({
   requestConfirm
 }) {
   const [isOpen, setIsOpen] = useState(false);
-  const [newVal, setNewVal] = useState('');
-  const activeColor = accentColor || '#E32636';
+  const [newOpt, setNewOpt] = useState('');
+  const activeHex = accentColor || '#E32636';
 
-  const handleAdd = () => {
-    const val = newVal.trim();
-    if (val && !options.includes(val)) {
-      if (onCustomAdd) {
-        onCustomAdd(val);
-      } else if (setOptions) {
-        setOptions([...options, val]);
-        onChange(val);
-      }
+  const handleAdd = (e) => {
+    e.preventDefault();
+    const trimmed = newOpt.trim();
+    if (!trimmed) return;
+    if (options.includes(trimmed)) {
+      onChange(trimmed);
+      setNewOpt('');
+      setIsOpen(false);
+      return;
     }
-    setNewVal('');
+
+    if (onCustomAdd) {
+      onCustomAdd(trimmed);
+    } else if (setOptions) {
+      setOptions([...options, trimmed]);
+      onChange(trimmed);
+    }
+    setNewOpt('');
     setIsOpen(false);
   };
 
-  const handleRemove = (e, opt) => {
+  const handleRemove = (opt, e) => {
     e.stopPropagation();
     const doRemove = () => {
       if (onCustomRemove) {
@@ -4131,9 +5521,9 @@ function FancyDropdown({
 
     if (requestConfirm) {
       requestConfirm({
-        title: `Quitar "${opt}"`,
-        message: `¿Deseas quitar la opción "${opt}" de la lista de ${label}?`,
-        confirmLabel: 'Quitar',
+        title: `Eliminar "${opt}"`,
+        message: `¿Seguro que deseas eliminar la opción "${opt}" de la lista de ${label}?`,
+        confirmLabel: 'Eliminar',
         danger: true,
         onConfirm: doRemove
       });
@@ -4144,149 +5534,140 @@ function FancyDropdown({
 
   return React.createElement(
     'div',
-    { className: 'relative w-full' },
+    { className: 'relative' },
     React.createElement(
-      'div',
+      'button',
       {
-        onClick: () => setIsOpen(!isOpen),
-        style: { borderColor: isOpen ? activeColor : 'transparent' },
-        className: `w-full flex ${
-          isCompact ? 'flex-col justify-center p-3' : 'items-center justify-between p-4'
-        } bg-gray-50 dark:bg-gray-800 border-2 rounded-2xl cursor-pointer transition-all`
+        type: 'button',
+        onClick: () => setIsOpen(true),
+        className: `w-full flex items-center justify-between bg-gray-50 dark:bg-gray-800 rounded-2xl border-2 border-transparent hover:border-gray-300 dark:hover:border-gray-700 transition-colors ${
+          isCompact ? 'p-3 flex-col items-start gap-1' : 'p-4'
+        }`
       },
       React.createElement(
         'div',
-        {
-          className: `flex ${
-            isCompact ? 'flex-col items-center text-center' : 'items-center'
-          } text-gray-700 dark:text-gray-200 w-full`
-        },
-        Icon &&
-          React.createElement(Icon, {
-            size: isCompact ? 16 : 18,
-            style: { color: isOpen ? activeColor : undefined },
-            className: `${isCompact ? 'mb-1.5' : 'mr-3'} text-gray-400`
-          }),
+        { className: 'flex items-center space-x-1.5 text-gray-500 dark:text-gray-400' },
+        React.createElement(Icon, { size: isCompact ? 14 : 18, style: { color: activeHex } }),
         React.createElement(
-          'div',
-          { className: `${isCompact ? 'w-full' : 'text-left'}` },
-          React.createElement(
-            'span',
-            { className: 'text-[10px] text-gray-400 font-bold block leading-none mb-1' },
-            label
-          ),
-          React.createElement(
-            'span',
-            {
-              className: `font-black leading-none block truncate ${isCompact ? 'text-xs' : ''}`
-            },
-            value || 'Seleccionar'
-          )
+          'span',
+          { className: isCompact ? 'text-[10px] font-bold uppercase' : 'text-sm font-medium' },
+          label
         )
+      ),
+      React.createElement(
+        'div',
+        { className: 'flex items-center justify-between w-full' },
+        React.createElement(
+          'span',
+          {
+            className: `font-bold text-gray-900 dark:text-white truncate ${
+              isCompact ? 'text-xs' : 'text-sm'
+            }`
+          },
+          value || 'Seleccionar'
+        ),
+        React.createElement(ChevronDown, {
+          size: isCompact ? 14 : 16,
+          className: 'text-gray-400 shrink-0'
+        })
       )
     ),
 
     isOpen &&
-      React.createElement(
-        'div',
-        {
-          className:
-            'fixed inset-0 bg-black/70 z-[70] flex items-center justify-center backdrop-blur-sm p-4',
-          onClick: () => setIsOpen(false)
-        },
+      renderModalPortal(
         React.createElement(
           'div',
           {
-            className:
-              'bg-white dark:bg-gray-900 w-full max-w-sm rounded-3xl shadow-2xl border border-gray-200 dark:border-gray-800 overflow-hidden max-h-[85vh] flex flex-col',
-            onClick: (e) => e.stopPropagation()
+            className: 'hx-portal-scope hx-backdrop z-[70]'
           },
           React.createElement(
             'div',
             {
               className:
-                'flex justify-between items-center p-5 border-b border-gray-100 dark:border-gray-800'
+                'bg-white dark:bg-gray-900 w-full max-w-sm rounded-3xl p-5 shadow-2xl border border-gray-200 dark:border-gray-800 space-y-4 animate-in zoom-in-95 duration-200'
             },
             React.createElement(
-              'h3',
-              { className: 'font-black text-lg dark:text-white flex items-center gap-2' },
-              Icon && React.createElement(Icon, { size: 20, style: { color: activeColor } }),
-              React.createElement('span', null, label)
-            ),
-            React.createElement(
-              'button',
-              {
-                type: 'button',
-                onClick: () => setIsOpen(false),
-                className: 'p-2 bg-gray-100 dark:bg-gray-800 rounded-full text-gray-500'
-              },
-              React.createElement(X, { size: 18 })
-            )
-          ),
-
-          React.createElement(
-            'div',
-            { className: 'flex-1 overflow-y-auto p-3 space-y-1' },
-            options.map((opt) =>
+              'div',
+              { className: 'flex justify-between items-center pb-2 border-b dark:border-gray-800' },
               React.createElement(
-                'div',
+                'h3',
+                { className: 'font-black text-gray-800 dark:text-white uppercase text-xs tracking-wider' },
+                `Seleccionar ${label}`
+              ),
+              React.createElement(
+                'button',
                 {
-                  key: opt,
-                  onClick: () => {
-                    onChange(opt);
-                    setIsOpen(false);
-                  },
-                  style:
-                    value === opt
-                      ? { backgroundColor: `${activeColor}18`, color: activeColor }
-                      : undefined,
-                  className: `flex justify-between items-center p-3.5 rounded-xl hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors cursor-pointer ${
-                    value === opt ? 'font-black' : 'text-gray-600 dark:text-gray-300 font-bold'
-                  }`
+                  type: 'button',
+                  onClick: () => setIsOpen(false),
+                  className: 'p-1.5 bg-gray-100 dark:bg-gray-800 rounded-full text-gray-500'
                 },
-                React.createElement('span', { className: 'truncate pr-2' }, opt),
+                React.createElement(X, { size: 16 })
+              )
+            ),
+
+            React.createElement(
+              'div',
+              { className: 'max-h-52 overflow-y-auto space-y-1.5 pr-1' },
+              options.map((opt) =>
                 React.createElement(
-                  'button',
+                  'div',
                   {
-                    type: 'button',
-                    onClick: (e) => handleRemove(e, opt),
-                    className: 'text-gray-400 hover:text-red-500 shrink-0 p-1'
+                    key: opt,
+                    onClick: () => {
+                      onChange(opt);
+                      setIsOpen(false);
+                    },
+                    style:
+                      value === opt
+                        ? { backgroundColor: activeHex, color: '#ffffff' }
+                        : undefined,
+                    className: `flex justify-between items-center p-3 rounded-xl cursor-pointer transition-colors ${
+                      value === opt
+                        ? 'font-bold'
+                        : 'hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-700 dark:text-gray-300'
+                    }`
                   },
-                  React.createElement(Trash2, { size: 15 })
+                  React.createElement('span', { className: 'text-sm' }, opt),
+                  React.createElement(
+                    'div',
+                    { className: 'flex items-center space-x-2' },
+                    value === opt && React.createElement(Check, { size: 16 }),
+                    React.createElement(
+                      'button',
+                      {
+                        type: 'button',
+                        onClick: (e) => handleRemove(opt, e),
+                        className: `p-1 rounded-lg ${
+                          value === opt ? 'hover:bg-black/20 text-white' : 'hover:bg-gray-200 text-gray-400'
+                        }`
+                      },
+                      React.createElement(Trash2, { size: 14 })
+                    )
+                  )
                 )
               )
-            )
-          ),
+            ),
 
-          React.createElement(
-            'div',
-            {
-              className:
-                'p-3 border-t border-gray-100 dark:border-gray-800 bg-gray-50 dark:bg-gray-950 flex'
-            },
-            React.createElement('input', {
-              type: 'text',
-              value: newVal,
-              onChange: (e) => setNewVal(e.target.value),
-              onKeyDown: (e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault();
-                  handleAdd();
-                }
-              },
-              placeholder: 'Agregar nueva opción...',
-              className:
-                'flex-1 bg-white dark:bg-gray-800 rounded-l-xl px-4 py-3 text-sm outline-none dark:text-white min-w-0 border-2 border-transparent focus:border-gray-500'
-            }),
             React.createElement(
-              'button',
-              {
-                type: 'button',
-                onClick: handleAdd,
-                style: { backgroundColor: activeColor },
-                className: 'text-white px-5 rounded-r-xl font-black text-xl'
-              },
-              '+'
+              'form',
+              { onSubmit: handleAdd, className: 'flex space-x-2 pt-2 border-t dark:border-gray-800' },
+              React.createElement('input', {
+                type: 'text',
+                value: newOpt,
+                onChange: (e) => setNewOpt(e.target.value),
+                placeholder: `Agregar ${label.toLowerCase()}...`,
+                className:
+                  'flex-1 bg-gray-50 dark:bg-gray-800 border dark:border-gray-700 rounded-xl px-3 py-2 text-sm outline-none dark:text-white'
+              }),
+              React.createElement(
+                'button',
+                {
+                  type: 'submit',
+                  style: { backgroundColor: activeHex },
+                  className: 'text-white p-2 rounded-xl font-bold px-3 active:scale-95 transition'
+                },
+                React.createElement(Plus, { size: 18 })
+              )
             )
           )
         )
@@ -4295,366 +5676,296 @@ function FancyDropdown({
 }
 
 // ============================================================================
-// MODALES GENÉRICOS Y DE CONFIRMACIÓN (SIN ALERT/CONFIRM NATIVOS)
+// EVALUADOR ARITMÉTICO SEGURO (SIN EVAL / SIN FUNCTION CONSTRUCTOR)
 // ============================================================================
-function Modal({ title, onClose, children }) {
-  return React.createElement(
-    'div',
-    {
-      className:
-        'fixed inset-0 bg-black/75 z-[60] flex items-center justify-center p-4 backdrop-blur-sm',
-      onClick: onClose
-    },
+function evaluateSafeMathExpression(expr) {
+  const sanitized = String(expr || '').replace(/\s+/g, '');
+  if (!sanitized || !/^[0-9+\-*/().]+$/.test(sanitized)) {
+    throw new Error('Expresión inválida');
+  }
+
+  let pos = 0;
+
+  function parseExpression() {
+    let val = parseTerm();
+    while (pos < sanitized.length && (sanitized[pos] === '+' || sanitized[pos] === '-')) {
+      const op = sanitized[pos++];
+      const right = parseTerm();
+      val = op === '+' ? val + right : val - right;
+    }
+    return val;
+  }
+
+  function parseTerm() {
+    let val = parseFactor();
+    while (pos < sanitized.length && (sanitized[pos] === '*' || sanitized[pos] === '/')) {
+      const op = sanitized[pos++];
+      const right = parseFactor();
+      if (op === '/') {
+        if (right === 0) throw new Error('División por cero');
+        val = val / right;
+      } else {
+        val = val * right;
+      }
+    }
+    return val;
+  }
+
+  function parseFactor() {
+    if (sanitized[pos] === '+') {
+      pos++;
+      return parseFactor();
+    }
+    if (sanitized[pos] === '-') {
+      pos++;
+      return -parseFactor();
+    }
+    if (sanitized[pos] === '(') {
+      pos++;
+      const val = parseExpression();
+      if (sanitized[pos] !== ')') throw new Error('Paréntesis sin cerrar');
+      pos++;
+      return val;
+    }
+    const start = pos;
+    while (pos < sanitized.length && /[0-9.]/.test(sanitized[pos])) {
+      pos++;
+    }
+    const numStr = sanitized.slice(start, pos);
+    if (!numStr || numStr === '.') throw new Error('Número inválido');
+    const num = parseFloat(numStr);
+    if (isNaN(num)) throw new Error('Número inválido');
+    return num;
+  }
+
+  const result = parseExpression();
+  if (pos !== sanitized.length || !isFinite(result)) {
+    throw new Error('Expresión incompleta');
+  }
+  return result;
+}
+
+// ============================================================================
+// MODAL CALCULADORA INTEGRADA
+// ============================================================================
+function CalculatorModal({ onResult, onClose }) {
+  const [display, setDisplay] = useState('');
+
+  const handlePress = (val) => {
+    if (val === 'C') setDisplay('');
+    else if (val === 'DEL') setDisplay(display.slice(0, -1));
+    else if (val === '=') {
+      try {
+        const res = evaluateSafeMathExpression(display);
+        setDisplay(Number(res.toFixed(4)).toString());
+      } catch (e) {
+        setDisplay('Error');
+      }
+    } else {
+      if (display === 'Error') setDisplay(val);
+      else setDisplay(display + val);
+    }
+  };
+
+  const applyResult = () => {
+    try {
+      const res = evaluateSafeMathExpression(display);
+      if (!isNaN(res)) {
+        onResult(Math.abs(Number(res.toFixed(4))));
+      }
+    } catch (e) {
+      const parsed = parseFloat(display);
+      if (!isNaN(parsed)) onResult(Math.abs(parsed));
+    }
+  };
+
+  const buttons = [
+    '7', '8', '9', '/',
+    '4', '5', '6', '*',
+    '1', '2', '3', '-',
+    'C', '0', '.', '+'
+  ];
+
+  return renderModalPortal(
     React.createElement(
       'div',
       {
-        className:
-          'bg-white dark:bg-gray-900 rounded-3xl w-full max-w-sm p-6 shadow-2xl border border-gray-200 dark:border-gray-800',
-        onClick: (e) => e.stopPropagation()
+        className: 'hx-portal-scope hx-backdrop z-[75]'
       },
       React.createElement(
         'div',
-        { className: 'flex justify-between items-center mb-5' },
+        {
+          className:
+            'bg-white dark:bg-gray-900 w-full max-w-xs rounded-3xl p-5 shadow-2xl border border-gray-200 dark:border-gray-800 space-y-4'
+        },
         React.createElement(
-          'h2',
-          { className: 'text-base font-black dark:text-white uppercase tracking-wider' },
-          title
+          'div',
+          { className: 'flex justify-between items-center' },
+          React.createElement(
+            'span',
+            { className: 'font-black text-xs text-gray-400 uppercase tracking-widest' },
+            'Calculadora'
+          ),
+          React.createElement(
+            'button',
+            { type: 'button', onClick: onClose },
+            React.createElement(X, { size: 18, className: 'text-gray-400' })
+          )
         ),
+
         React.createElement(
-          'button',
-          { onClick: onClose, className: 'text-gray-400 hover:text-red-500 p-1' },
-          React.createElement(X, { size: 20 })
+          'div',
+          {
+            className:
+              'bg-gray-100 dark:bg-gray-800 p-4 rounded-2xl text-right font-mono text-2xl font-black overflow-x-auto h-16 flex items-center justify-end dark:text-white'
+          },
+          display || '0'
+        ),
+
+        React.createElement(
+          'div',
+          { className: 'grid grid-cols-4 gap-2' },
+          buttons.map((b) =>
+            React.createElement(
+              'button',
+              {
+                key: b,
+                type: 'button',
+                onClick: () => handlePress(b),
+                className: `p-3.5 rounded-xl font-black text-lg transition-all active:scale-90 ${
+                  ['/', '*', '-', '+'].includes(b)
+                    ? 'bg-red-500/15 text-[#E32636]'
+                    : b === 'C'
+                    ? 'bg-gray-200 dark:bg-gray-700 text-gray-600 dark:text-gray-300'
+                    : 'bg-gray-50 dark:bg-gray-800 dark:text-white hover:bg-gray-100'
+                }`
+              },
+              b
+            )
+          ),
+          React.createElement(
+            'button',
+            {
+              type: 'button',
+              onClick: () => handlePress('='),
+              className: 'col-span-2 bg-gray-800 text-white p-3.5 rounded-xl font-black text-lg'
+            },
+            '='
+          ),
+          React.createElement(
+            'button',
+            {
+              type: 'button',
+              onClick: applyResult,
+              className:
+                'col-span-2 bg-[#E32636] text-white p-3.5 rounded-xl font-black text-sm flex items-center justify-center space-x-1 shadow-lg'
+            },
+            React.createElement(Check, { size: 18 }),
+            React.createElement('span', null, 'USAR')
+          )
         )
-      ),
-      children
+      )
+    )
+  );
+}
+
+// ============================================================================
+// COMPONENTE MODAL GENÉRICO Y MODAL DE CONFIRMACIÓN (PANTALLA COMPLETA)
+// ============================================================================
+function Modal({ title, children, onClose }) {
+  return renderModalPortal(
+    React.createElement(
+      'div',
+      {
+        className: 'hx-portal-scope hx-backdrop z-[65]'
+      },
+      React.createElement(
+        'div',
+        {
+          className:
+            'bg-white dark:bg-gray-900 w-full max-w-md rounded-3xl p-6 shadow-2xl border border-gray-200 dark:border-gray-800 max-h-[85vh] overflow-y-auto hx-modal'
+        },
+        React.createElement(
+          'div',
+          { className: 'flex justify-between items-center mb-4 pb-3 border-b dark:border-gray-800' },
+          React.createElement('h3', { className: 'font-black text-lg dark:text-white' }, title),
+          React.createElement(
+            'button',
+            {
+              type: 'button',
+              onClick: onClose,
+              className:
+                'p-1.5 bg-gray-100 dark:bg-gray-800 rounded-full text-gray-500 hover:text-gray-300'
+            },
+            React.createElement(X, { size: 18 })
+          )
+        ),
+        children
+      )
     )
   );
 }
 
 function ConfirmModal({ title, message, confirmLabel, danger, onConfirm, onCancel }) {
-  return React.createElement(
-    'div',
-    {
-      className:
-        'fixed inset-0 bg-black/80 z-[75] flex items-center justify-center p-4 backdrop-blur-sm',
-      onClick: onCancel
-    },
+  return renderModalPortal(
     React.createElement(
       'div',
       {
-        className:
-          'bg-white dark:bg-gray-900 rounded-3xl w-full max-w-sm p-6 shadow-2xl border border-gray-200 dark:border-gray-800 space-y-4',
-        onClick: (e) => e.stopPropagation()
+        className: 'hx-portal-scope hx-backdrop z-[75]'
       },
-      React.createElement(
-        'div',
-        { className: 'flex items-center gap-3' },
-        React.createElement(
-          'div',
-          {
-            className: `w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 ${
-              danger ? 'bg-red-500/15 text-[#E32636]' : 'bg-blue-500/15 text-blue-400'
-            }`
-          },
-          React.createElement(AlertTriangle, { size: 20 })
-        ),
-        React.createElement(
-          'h3',
-          { className: 'text-base font-black text-gray-900 dark:text-white' },
-          title
-        )
-      ),
-      React.createElement(
-        'p',
-        { className: 'text-xs sm:text-sm text-gray-600 dark:text-gray-300 leading-relaxed' },
-        message
-      ),
-      React.createElement(
-        'div',
-        { className: 'flex gap-3 pt-2' },
-        React.createElement(
-          'button',
-          {
-            onClick: onCancel,
-            className:
-              'flex-1 py-3 rounded-2xl font-bold text-xs bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700 transition'
-          },
-          'Cancelar'
-        ),
-        React.createElement(
-          'button',
-          {
-            onClick: onConfirm,
-            className: `flex-1 py-3 rounded-2xl font-black text-xs text-white transition ${
-              danger ? 'bg-[#E32636] hover:bg-red-700' : 'bg-green-600 hover:bg-green-700'
-            }`
-          },
-          confirmLabel
-        )
-      )
-    )
-  );
-}
-
-// ============================================================================
-// CALCULADORA INTEGRADA (SIMPLE Y FINANCIERA)
-// ============================================================================
-function CalculatorModal({ onResult, onClose }) {
-  const [mode, setMode] = useState('simple');
-  const [calc, setCalc] = useState('0');
-  const [memory, setMemory] = useState(0);
-  const [gt, setGt] = useState(0);
-
-  const evaluateStr = (expr) => {
-    try {
-      const parsed = expr.replace(/x/g, '*').replace(/÷/g, '/');
-      if (!/^[0-9+*/.() -]+$/.test(parsed)) return 0;
-      const res = new Function('return ' + parsed)();
-      return Number.isFinite(res) ? Math.round(res * 10000) / 10000 : 0;
-    } catch (e) {
-      return 0;
-    }
-  };
-
-  const handle = (v) => {
-    if (v === 'AC') {
-      setCalc('0');
-      setGt(0);
-      setMemory(0);
-      return;
-    }
-    if (v === '⌫') {
-      setCalc(calc.length > 1 ? calc.slice(0, -1) : '0');
-      return;
-    }
-    if (v === '=') {
-      const res = evaluateStr(calc);
-      setGt(gt + res);
-      setCalc(res.toString());
-      return;
-    }
-    if (v === 'M+') {
-      setMemory(memory + evaluateStr(calc));
-      return;
-    }
-    if (v === 'M-') {
-      setMemory(memory - evaluateStr(calc));
-      return;
-    }
-    if (v === 'MRC') {
-      setCalc(calc === '0' ? memory.toString() : calc + memory.toString());
-      return;
-    }
-    if (v === 'GT') {
-      setCalc(calc === '0' ? gt.toString() : calc + gt.toString());
-      return;
-    }
-    if (v === '√') {
-      const res = evaluateStr(calc);
-      setCalc((res >= 0 ? Math.sqrt(res) : 0).toString());
-      return;
-    }
-    if (v === '%') {
-      const res = evaluateStr(calc);
-      setCalc((res / 100).toString());
-      return;
-    }
-    if (calc === '0' && !['.', '00', '000', '+', '-', 'x', '÷'].includes(v)) {
-      setCalc(v);
-    } else {
-      setCalc(calc + v);
-    }
-  };
-
-  const simpleKeys = [
-    { id: 'AC', class: 'text-[#E32636] bg-red-500/15' },
-    { id: '⌫', class: 'text-[#E32636] bg-red-500/15' },
-    { id: '%', class: 'text-[#E32636] bg-red-500/15' },
-    { id: '÷', class: 'text-white bg-[#E32636] shadow-md' },
-    { id: '7', class: 'bg-gray-100 dark:bg-gray-800' },
-    { id: '8', class: 'bg-gray-100 dark:bg-gray-800' },
-    { id: '9', class: 'bg-gray-100 dark:bg-gray-800' },
-    { id: 'x', class: 'text-white bg-[#E32636] shadow-md' },
-    { id: '4', class: 'bg-gray-100 dark:bg-gray-800' },
-    { id: '5', class: 'bg-gray-100 dark:bg-gray-800' },
-    { id: '6', class: 'bg-gray-100 dark:bg-gray-800' },
-    { id: '-', class: 'text-white bg-[#E32636] shadow-md' },
-    { id: '1', class: 'bg-gray-100 dark:bg-gray-800' },
-    { id: '2', class: 'bg-gray-100 dark:bg-gray-800' },
-    { id: '3', class: 'bg-gray-100 dark:bg-gray-800' },
-    { id: '+', class: 'text-white bg-[#E32636] shadow-md' },
-    { id: '0', class: 'bg-gray-100 dark:bg-gray-800 col-span-2' },
-    { id: '.', class: 'bg-gray-100 dark:bg-gray-800' },
-    { id: '=', class: 'text-white bg-[#E32636] shadow-md' }
-  ];
-
-  const financeKeys = [
-    { id: 'GT', class: 'text-gray-700 dark:text-gray-300 bg-gray-200 dark:bg-gray-800' },
-    { id: 'M+', class: 'text-gray-700 dark:text-gray-300 bg-gray-200 dark:bg-gray-800' },
-    { id: 'M-', class: 'text-gray-700 dark:text-gray-300 bg-gray-200 dark:bg-gray-800' },
-    { id: 'MRC', class: 'text-gray-700 dark:text-gray-300 bg-gray-200 dark:bg-gray-800' },
-    { id: 'AC', class: 'text-[#E32636] bg-red-500/15' },
-    { id: '⌫', class: 'text-[#E32636] bg-red-500/15' },
-    { id: '√', class: 'text-[#E32636] bg-red-500/15' },
-    { id: '÷', class: 'text-white bg-[#E32636] shadow-md' },
-    { id: '7', class: 'bg-gray-100 dark:bg-gray-800' },
-    { id: '8', class: 'bg-gray-100 dark:bg-gray-800' },
-    { id: '9', class: 'bg-gray-100 dark:bg-gray-800' },
-    { id: 'x', class: 'text-white bg-[#E32636] shadow-md' },
-    { id: '4', class: 'bg-gray-100 dark:bg-gray-800' },
-    { id: '5', class: 'bg-gray-100 dark:bg-gray-800' },
-    { id: '6', class: 'bg-gray-100 dark:bg-gray-800' },
-    { id: '-', class: 'text-white bg-[#E32636] shadow-md' },
-    { id: '1', class: 'bg-gray-100 dark:bg-gray-800' },
-    { id: '2', class: 'bg-gray-100 dark:bg-gray-800' },
-    { id: '3', class: 'bg-gray-100 dark:bg-gray-800' },
-    { id: '+', class: 'text-white bg-[#E32636] shadow-md row-span-2' },
-    { id: '0', class: 'bg-gray-100 dark:bg-gray-800' },
-    { id: '00', class: 'bg-gray-100 dark:bg-gray-800 text-sm' },
-    { id: '.', class: 'bg-gray-100 dark:bg-gray-800' }
-  ];
-
-  const activeKeys = mode === 'simple' ? simpleKeys : financeKeys;
-
-  return React.createElement(
-    'div',
-    {
-      className:
-        'fixed inset-0 bg-black/80 z-[70] flex items-center justify-center p-4 backdrop-blur-sm'
-    },
-    React.createElement(
-      'div',
-      {
-        className:
-          'bg-white dark:bg-gray-900 w-full max-w-sm rounded-3xl p-5 shadow-2xl border border-gray-200 dark:border-gray-800 flex flex-col'
-      },
-      React.createElement(
-        'div',
-        { className: 'flex bg-gray-100 dark:bg-gray-800 p-1 rounded-2xl mb-4 shadow-inner' },
-        React.createElement(
-          'button',
-          {
-            type: 'button',
-            onClick: () => setMode('simple'),
-            className: `flex-1 py-2 text-xs font-black uppercase tracking-wider rounded-xl transition-all ${
-              mode === 'simple'
-                ? 'bg-white dark:bg-gray-700 text-[#E32636] shadow'
-                : 'text-gray-500'
-            }`
-          },
-          'Simple'
-        ),
-        React.createElement(
-          'button',
-          {
-            type: 'button',
-            onClick: () => setMode('finance'),
-            className: `flex-1 py-2 text-xs font-black uppercase tracking-wider rounded-xl transition-all ${
-              mode === 'finance'
-                ? 'bg-white dark:bg-gray-700 text-[#E32636] shadow'
-                : 'text-gray-500'
-            }`
-          },
-          'Finanzas'
-        )
-      ),
-
       React.createElement(
         'div',
         {
           className:
-            'bg-gray-50 dark:bg-gray-950 p-4 rounded-3xl mb-4 flex flex-col justify-between h-28 overflow-hidden border border-gray-200 dark:border-gray-800'
+            'bg-white dark:bg-gray-900 w-full max-w-sm rounded-3xl p-6 shadow-2xl border border-gray-200 dark:border-gray-800 space-y-4 animate-in zoom-in-95 duration-200'
         },
         React.createElement(
           'div',
-          { className: 'flex justify-between items-center h-4' },
+          { className: 'flex items-center gap-3' },
           React.createElement(
             'div',
-            { className: 'flex space-x-2 text-[10px] font-black text-gray-400' },
-            memory !== 0 &&
-              React.createElement(
-                'span',
-                { className: 'bg-gray-200 dark:bg-gray-800 px-1.5 py-0.5 rounded-md' },
-                'M'
-              ),
-            gt !== 0 &&
-              React.createElement(
-                'span',
-                { className: 'bg-gray-200 dark:bg-gray-800 px-1.5 py-0.5 rounded-md' },
-                'GT'
-              )
+            {
+              className: `w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 ${
+                danger ? 'bg-red-500/15 text-[#E32636]' : 'bg-blue-500/15 text-blue-400'
+              }`
+            },
+            React.createElement(AlertTriangle, { size: 20 })
           ),
-          mode === 'finance' &&
-            React.createElement(
-              'div',
-              { className: 'text-[9px] font-black text-gray-400 tracking-widest uppercase' },
-              'Financiera'
-            )
+          React.createElement(
+            'h3',
+            { className: 'font-black text-base text-gray-900 dark:text-white' },
+            title
+          )
+        ),
+        React.createElement(
+          'p',
+          { className: 'text-xs text-gray-500 dark:text-gray-300 leading-relaxed' },
+          message
         ),
         React.createElement(
           'div',
-          {
-            className:
-              'text-gray-900 dark:text-white text-right overflow-y-auto break-all font-black tracking-tighter w-full scrollbar-hide',
-            style: {
-              fontSize: calc.length > 20 ? '1.3rem' : calc.length > 12 ? '1.7rem' : '2.2rem',
-              lineHeight: '1.2'
-            }
-          },
-          calc
-        )
-      ),
-
-      React.createElement(
-        'div',
-        { className: 'grid grid-cols-4 gap-2 mb-4' },
-        activeKeys.map((k, i) =>
+          { className: 'flex gap-2.5 pt-2' },
           React.createElement(
             'button',
             {
               type: 'button',
-              key: i,
-              onClick: () => handle(k.id),
-              className: `rounded-2xl shadow-sm flex items-center justify-center font-black text-lg active:scale-90 transition-all py-3 dark:text-white ${k.class}`
-            },
-            k.id
-          )
-        ),
-        mode === 'finance' &&
-          React.createElement(
-            'button',
-            {
-              type: 'button',
-              onClick: () => handle('='),
+              onClick: onCancel,
               className:
-                'col-span-4 rounded-2xl shadow-md flex items-center justify-center font-black text-lg active:scale-90 transition-all py-3 text-white bg-[#E32636] hover:bg-red-700'
+                'flex-1 py-3 px-4 rounded-2xl font-bold text-xs bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700 transition'
             },
-            '='
+            'Cancelar'
+          ),
+          React.createElement(
+            'button',
+            {
+              type: 'button',
+              onClick: onConfirm,
+              className: `flex-1 py-3 px-4 rounded-2xl font-black text-xs text-white shadow-lg transition active:scale-95 ${
+                danger ? 'bg-[#E32636] hover:bg-red-700' : 'bg-blue-600 hover:bg-blue-700'
+              }`
+            },
+            confirmLabel || 'Confirmar'
           )
-      ),
-
-      React.createElement(
-        'div',
-        { className: 'flex gap-3 pt-2 border-t border-gray-100 dark:border-gray-800' },
-        React.createElement(
-          'button',
-          {
-            type: 'button',
-            onClick: onClose,
-            className:
-              'bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300 px-4 py-3.5 rounded-2xl font-bold flex-1'
-          },
-          'Cancelar'
-        ),
-        React.createElement(
-          'button',
-          {
-            type: 'button',
-            onClick: () => onResult(evaluateStr(calc)),
-            className:
-              'bg-[#E32636] text-white px-4 py-3.5 rounded-2xl font-black flex-1 shadow-lg hover:bg-red-700'
-          },
-          'Usar Valor'
         )
       )
     )
@@ -4662,119 +5973,118 @@ function CalculatorModal({ onResult, onClose }) {
 }
 
 // ============================================================================
-// GRÁFICOS SVG Y CSS PUROS (TORTA, BARRAS, LÍNEA DE TENDENCIA)
+// COMPONENTES DE VISUALIZACIÓN ESTADÍSTICA RESPONSIVOS (GRÁFICOS)
 // ============================================================================
-function CustomPieChart({ data, colors, total }) {
-  let acc = 0;
+function CustomPieChart({ data, colors, total, formatMoney, isExpanded }) {
+  const [selectedIdx, setSelectedIdx] = useState(null);
+
+  let cumulative = 0;
   const stops = data
     .map((d, i) => {
-      const p = (d.value / total) * 100;
-      const s = acc;
-      acc += p;
-      return `${colors[i % colors.length]} ${s}% ${acc}%`;
+      const pct = total > 0 ? (d.value / total) * 100 : 0;
+      const start = cumulative;
+      cumulative += pct;
+      return `${colors[i % colors.length]} ${start}% ${cumulative}%`;
     })
     .join(', ');
 
+  const activeItem = selectedIdx !== null && data[selectedIdx] ? data[selectedIdx] : null;
+  const activePct = activeItem && total > 0 ? ((activeItem.value / total) * 100).toFixed(1) : null;
+
   return React.createElement(
     'div',
-    { className: 'flex w-full h-full items-center justify-between' },
+    {
+      className: `flex flex-col ${
+        isExpanded ? 'sm:flex-row' : ''
+      } items-center gap-5 w-full`
+    },
     React.createElement(
       'div',
       {
-        className:
-          'relative w-32 h-32 rounded-full shadow-inner border-4 border-white dark:border-gray-800 shrink-0',
-        style: { background: `conic-gradient(${stops})` }
+        style: { background: `conic-gradient(${stops})` },
+        onClick: () => setSelectedIdx(null),
+        title: 'Toca un elemento de la leyenda para ver el detalle',
+        className: `${
+          isExpanded ? 'w-44 h-44' : 'w-36 h-36'
+        } hx-donut rounded-full relative flex items-center justify-center shrink-0 cursor-pointer transition-all`
       },
       React.createElement(
         'div',
         {
-          className:
-            'absolute inset-5 bg-white dark:bg-gray-900 rounded-full flex flex-col items-center justify-center text-center shadow-lg'
+          className: `${
+            isExpanded ? 'w-28 h-28' : 'w-20 h-20'
+          } hx-donut-hole rounded-full flex flex-col items-center justify-center p-2 text-center shadow-inner`
         },
-        React.createElement(
-          'span',
-          { className: 'text-[8px] font-black text-gray-400 uppercase tracking-tighter' },
-          'TOTAL'
-        ),
-        React.createElement(
-          'span',
-          { className: 'font-black text-xs dark:text-white leading-none mt-0.5' },
-          total > 9999 ? (total / 1000).toFixed(1) + 'k' : total.toFixed(0)
-        )
+        activeItem
+          ? React.createElement(
+              React.Fragment,
+              null,
+              React.createElement(
+                'span',
+                {
+                  className: 'hx-donut-label truncate max-w-full',
+                  title: activeItem.label
+                },
+                activeItem.label
+              ),
+              React.createElement('span', { className: 'hx-donut-value' }, `${activePct}%`)
+            )
+          : React.createElement(
+              React.Fragment,
+              null,
+              React.createElement('span', { className: 'hx-donut-label' }, 'Total'),
+              React.createElement(
+                'span',
+                { className: 'hx-donut-value truncate max-w-full' },
+                formatMoney(total)
+              )
+            )
       )
     ),
 
     React.createElement(
       'div',
-      {
-        className:
-          'flex flex-col justify-center space-y-2 ml-4 flex-1 h-32 overflow-y-auto scrollbar-hide pr-1'
-      },
-      data.map((d, i) =>
-        React.createElement(
-          'div',
-          { key: d.label, className: 'flex items-center text-xs w-full' },
-          React.createElement('span', {
-            className: 'w-3 h-3 rounded-full mr-2 shrink-0',
-            style: { backgroundColor: colors[i % colors.length] }
-          }),
-          React.createElement(
-            'div',
-            { className: 'flex-1 truncate dark:text-gray-300 mr-1', title: d.label },
-            d.label
-          ),
-          React.createElement(
-            'span',
-            { className: 'font-bold dark:text-white' },
-            `${((d.value / total) * 100).toFixed(0)}%`
-          )
-        )
-      )
-    )
-  );
-}
-
-function CustomBarChart({ data, colors, max, formatMoney }) {
-  return React.createElement(
-    'div',
-    { className: 'w-full h-full relative pt-4 pb-6 pl-4 pr-2' },
-    React.createElement('div', {
-      className:
-        'absolute left-4 right-2 bottom-6 top-4 border-l-2 border-b-2 border-gray-300 dark:border-gray-700 pointer-events-none'
-    }),
-    React.createElement(
-      'div',
-      { className: 'w-full h-full flex items-end justify-around gap-2 px-2 relative z-10' },
+      { className: 'w-full space-y-2 max-h-48 overflow-y-auto pr-1' },
       data.map((d, i) => {
-        const h = max === 0 ? 0 : (d.value / max) * 100;
+        const pct = total > 0 ? ((d.value / total) * 100).toFixed(1) : '0.0';
+        const isSelected = selectedIdx === i;
         return React.createElement(
-          'div',
+          'button',
           {
             key: d.label,
-            className: 'flex-1 flex flex-col items-center h-full justify-end relative group cursor-pointer'
+            type: 'button',
+            onClick: () => setSelectedIdx(isSelected ? null : i),
+            className: `w-full flex items-center justify-between gap-2 text-left p-2 rounded-xl border transition ${
+              isSelected
+                ? 'bg-white dark:bg-gray-900 border-gray-300 dark:border-gray-600 shadow-sm'
+                : 'border-transparent hover:bg-white/60 dark:hover:bg-gray-900/50'
+            }`
           },
           React.createElement(
             'div',
-            {
-              className:
-                'absolute -top-7 bg-gray-800 text-white text-[10px] py-1 px-2 rounded opacity-0 group-hover:opacity-100 transition-opacity z-10 whitespace-nowrap pointer-events-none shadow-md'
-            },
-            formatMoney(d.value)
-          ),
-          React.createElement('div', {
-            className: 'w-full max-w-[26px] rounded-t-md transition-all duration-700 shadow-sm',
-            style: {
-              height: `${h}%`,
-              backgroundColor: colors[i % colors.length]
-            }
-          }),
-          React.createElement(
-            'div',
-            { className: 'absolute -bottom-6 w-16 text-center' },
+            { className: 'flex items-center gap-2 min-w-0' },
+            React.createElement('span', {
+              style: { backgroundColor: colors[i % colors.length] },
+              className: 'w-2.5 h-2.5 rounded-full shrink-0'
+            }),
             React.createElement(
               'span',
-              { className: 'text-[9px] text-gray-500 font-bold truncate block' },
+              { className: 'text-xs font-bold text-gray-700 dark:text-gray-200 truncate' },
               d.label
+            )
+          ),
+          React.createElement(
+            'div',
+            { className: 'flex items-center gap-2 shrink-0' },
+            React.createElement(
+              'span',
+              { className: 'text-[11px] font-semibold text-gray-400' },
+              `${pct}%`
+            ),
+            React.createElement(
+              'span',
+              { className: 'text-xs font-black text-gray-900 dark:text-white' },
+              formatMoney(d.value)
             )
           )
         );
@@ -4783,114 +6093,220 @@ function CustomBarChart({ data, colors, max, formatMoney }) {
   );
 }
 
-function CustomLineChart({ data, accentColor, gradientId }) {
-  const strokeColor = accentColor || '#E32636';
-  const gradId = gradientId || 'areaGradient';
+function CustomBarChart({ data, colors, total, max, formatMoney }) {
+  return React.createElement(
+    'div',
+    { className: 'w-full space-y-3 py-1' },
+    data.map((d, i) => {
+      const widthPct = max > 0 ? Math.max(4, (d.value / max) * 100) : 0;
+      const sharePct = total > 0 ? ((d.value / total) * 100).toFixed(1) : '0.0';
+      const barColor = colors[i % colors.length];
+      return React.createElement(
+        'div',
+        { key: d.label, className: 'space-y-1.5' },
+        React.createElement(
+          'div',
+          { className: 'flex items-center justify-between gap-2 text-xs' },
+          React.createElement(
+            'div',
+            { className: 'flex items-center gap-2 min-w-0' },
+            React.createElement('span', {
+              style: { backgroundColor: barColor },
+              className: 'w-2.5 h-2.5 rounded-full shrink-0'
+            }),
+            React.createElement(
+              'span',
+              { className: 'font-bold text-gray-800 dark:text-gray-100 truncate' },
+              d.label
+            )
+          ),
+          React.createElement(
+            'div',
+            { className: 'flex items-center gap-2 shrink-0' },
+            React.createElement(
+              'span',
+              { className: 'text-[11px] font-semibold text-gray-400' },
+              `${sharePct}%`
+            ),
+            React.createElement(
+              'span',
+              { className: 'font-black text-gray-900 dark:text-white' },
+              formatMoney(d.value)
+            )
+          )
+        ),
+        React.createElement(
+          'div',
+          { className: 'hx-hbar-track' },
+          React.createElement('div', {
+            className: 'hx-hbar-fill',
+            style: { width: `${widthPct}%`, backgroundColor: barColor }
+          })
+        )
+      );
+    })
+  );
+}
 
-  const grouped = useMemo(() => {
-    const d = {};
+function CustomLineChart({ data, accentColor, gradientId, formatMoney, isExpanded }) {
+  const strokeColor = accentColor || '#E32636';
+  const gradName = gradientId || 'areaGrad';
+
+  const groupedByDate = useMemo(() => {
+    const map = {};
     data.forEach((item) => {
-      const dt = item.date;
-      d[dt] = (d[dt] || 0) + item.amount;
+      map[item.date] = (map[item.date] || 0) + item.amount;
     });
-    return Object.keys(d)
-      .sort((a, b) => parseLocalDate(a) - parseLocalDate(b))
-      .map((k) => ({ k: k, v: d[k] }));
+    return Object.entries(map)
+      .sort(([dateA], [dateB]) => parseLocalDate(dateA) - parseLocalDate(dateB))
+      .map(([date, amount]) => ({ date: date, amount: amount }));
   }, [data]);
 
-  if (grouped.length < 2) {
-    return React.createElement(
-      'div',
-      { className: 'text-gray-400 text-xs flex items-center h-full pb-4' },
-      'Datos insuficientes (mín. 2 fechas) para graficar la tendencia.'
-    );
-  }
+  const width = 460;
+  const height = isExpanded ? 190 : 155;
+  const padLeft = 14;
+  const padRight = 14;
+  const padTop = 18;
+  const padBottom = 26;
+  const plotW = width - padLeft - padRight;
+  const plotH = height - padTop - padBottom;
 
-  const max = Math.max(...grouped.map((g) => g.v));
-  const paddedMax = max * 1.1;
-  const w = 250;
-  const h = 100;
+  const maxVal = Math.max(...groupedByDate.map((d) => d.amount), 1);
+  const totalPeriod = groupedByDate.reduce((acc, d) => acc + d.amount, 0);
+  const avgDaily = groupedByDate.length > 0 ? totalPeriod / groupedByDate.length : 0;
+  const peakPoint = groupedByDate.reduce(
+    (best, cur) => (cur.amount > best.amount ? cur : best),
+    groupedByDate[0] || { date: '', amount: 0 }
+  );
 
-  const pts = grouped
-    .map((g, i) => {
-      const x = (i / (grouped.length - 1)) * w;
-      const y = h - (g.v / (paddedMax || 1)) * h;
-      return `${x},${y}`;
-    })
-    .join(' ');
+  const points = groupedByDate.map((d, i) => {
+    const x =
+      groupedByDate.length === 1
+        ? padLeft + plotW / 2
+        : padLeft + (i / (groupedByDate.length - 1)) * plotW;
+    const y = padTop + plotH - (d.amount / maxVal) * plotH;
+    return { x: x, y: y, date: d.date, amount: d.amount };
+  });
 
-  const polyPts = `0,${h} ${pts} ${w},${h}`;
-  const showLabelEvery = Math.ceil(grouped.length / 5);
+  const polyPoints = points.map((p) => `${p.x},${p.y}`).join(' ');
+  const firstPoint = points[0];
+  const lastPoint = points[points.length - 1];
+  const areaPath =
+    points.length > 1
+      ? `M ${firstPoint.x},${padTop + plotH} L ${points.map((p) => `${p.x},${p.y}`).join(' L ')} L ${lastPoint.x},${padTop + plotH} Z`
+      : '';
+
+  const labelStep = Math.max(1, Math.ceil(points.length / 5));
 
   return React.createElement(
     'div',
-    { className: 'w-full h-full pt-4 pl-2 pr-2' },
+    { className: 'w-full space-y-2.5' },
+    React.createElement(
+      'div',
+      { className: 'flex flex-wrap items-center justify-between gap-2 text-[11px] px-1' },
+      React.createElement(
+        'span',
+        { className: 'text-gray-500 dark:text-gray-400 font-semibold' },
+        'Promedio/día: ',
+        React.createElement(
+          'strong',
+          { className: 'text-gray-800 dark:text-gray-100' },
+          formatMoney(avgDaily)
+        )
+      ),
+      peakPoint &&
+        peakPoint.date &&
+        React.createElement(
+          'span',
+          { className: 'text-gray-500 dark:text-gray-400 font-semibold' },
+          `Pico (${peakPoint.date.slice(5)}): `,
+          React.createElement(
+            'strong',
+            { style: { color: strokeColor } },
+            formatMoney(peakPoint.amount)
+          )
+        )
+    ),
+
     React.createElement(
       'svg',
-      { viewBox: `-10 -10 ${w + 20} ${h + 30}`, className: 'w-full h-full overflow-visible' },
+      {
+        viewBox: `0 0 ${width} ${height}`,
+        className: 'w-full h-auto overflow-visible block'
+      },
       React.createElement(
         'defs',
         null,
         React.createElement(
           'linearGradient',
-          { id: gradId, x1: '0', y1: '0', x2: '0', y2: '1' },
-          React.createElement('stop', { offset: '0%', stopColor: strokeColor, stopOpacity: '0.4' }),
-          React.createElement('stop', { offset: '100%', stopColor: strokeColor, stopOpacity: '0.0' })
+          { id: gradName, x1: '0', y1: '0', x2: '0', y2: '1' },
+          React.createElement('stop', {
+            offset: '0%',
+            stopColor: strokeColor,
+            stopOpacity: '0.32'
+          }),
+          React.createElement('stop', {
+            offset: '100%',
+            stopColor: strokeColor,
+            stopOpacity: '0'
+          })
         )
       ),
-      React.createElement('line', {
-        x1: '0',
-        y1: '0',
-        x2: '0',
-        y2: h,
-        stroke: 'currentColor',
-        strokeWidth: '2',
-        className: 'text-gray-300 dark:text-gray-700'
+
+      [0, 0.5, 1].map((ratio, idx) => {
+        const gy = padTop + plotH * ratio;
+        return React.createElement('line', {
+          key: idx,
+          x1: padLeft,
+          y1: gy,
+          x2: width - padRight,
+          y2: gy,
+          strokeWidth: idx === 2 ? '1.2' : '1',
+          className: idx === 2 ? 'hx-chart-axis' : 'hx-chart-grid'
+        });
       }),
-      React.createElement('line', {
-        x1: '0',
-        y1: h,
-        x2: w,
-        y2: h,
-        stroke: 'currentColor',
-        strokeWidth: '2',
-        className: 'text-gray-300 dark:text-gray-700'
-      }),
-      React.createElement('polygon', { points: polyPts, fill: `url(#${gradId})` }),
-      React.createElement('polyline', {
-        fill: 'none',
-        stroke: strokeColor,
-        strokeWidth: '3.5',
-        strokeLinecap: 'round',
-        strokeLinejoin: 'round',
-        points: pts
-      }),
-      grouped.map((g, i) => {
-        const x = (i / (grouped.length - 1)) * w;
-        const y = h - (g.v / (paddedMax || 1)) * h;
+
+      areaPath &&
+        React.createElement('path', {
+          d: areaPath,
+          fill: `url(#${gradName})`
+        }),
+
+      points.length > 1 &&
+        React.createElement('polyline', {
+          fill: 'none',
+          stroke: strokeColor,
+          strokeWidth: '2.75',
+          strokeLinecap: 'round',
+          strokeLinejoin: 'round',
+          points: polyPoints
+        }),
+
+      points.map((p, idx) => {
+        const showLabel =
+          idx === 0 || idx === points.length - 1 || idx % labelStep === 0;
         return React.createElement(
           'g',
-          { key: i },
+          { key: p.date },
           React.createElement('circle', {
-            cx: x,
-            cy: y,
-            r: '4',
+            cx: p.x,
+            cy: p.y,
+            r: points.length === 1 ? '5' : '3.5',
             fill: strokeColor,
-            stroke: 'white',
-            strokeWidth: '2'
+            stroke: '#ffffff',
+            strokeWidth: '1.5'
           }),
-          i % showLabelEvery === 0 &&
+          showLabel &&
             React.createElement(
               'text',
               {
-                x: x,
-                y: h + 18,
+                x: p.x,
+                y: height - 6,
                 fontSize: '9',
-                fill: 'gray',
                 textAnchor: 'middle',
-                fontWeight: 'bold'
+                className: 'hx-chart-label'
               },
-              g.k.substring(5).replace('-', '/')
+              p.date.slice(5)
             )
         );
       })
@@ -4899,7 +6315,14 @@ function CustomLineChart({ data, accentColor, gradientId }) {
 }
 
 // ============================================================================
-// MONTAJE EN EL DOM (COMPATIBLE CON INDEX.HTML OFFLINE)
+// PUNTO DE ENTRADA (MONTAJE EN DOM)
 // ============================================================================
-const root = ReactDOM.createRoot(document.getElementById('root'));
-root.render(React.createElement(App, null));
+const rootElement = document.getElementById('root');
+if (rootElement) {
+  if (typeof ReactDOM.createRoot === 'function') {
+    const root = ReactDOM.createRoot(rootElement);
+    root.render(React.createElement(App));
+  } else {
+    ReactDOM.render(React.createElement(App), rootElement);
+  }
+}
