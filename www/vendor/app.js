@@ -9,12 +9,20 @@ const {
 // ============================================================================
 // CONSTANTES Y CONFIGURACIÓN INICIAL
 // ============================================================================
-const APP_VERSION = '2.5.0';
-const DEVELOPERS = 'Erika Milena Bernal Miranda y Juan Diego Quintero Zambrano';
+const APP_VERSION = '2.6.0';
+const DEVELOPERS = 'Erika Milena Bernal y Juan Diego Quintero Zambrano';
 
 const DEFAULT_CATEGORIES = ['Servicios', 'Transporte', 'Comida', 'Hogar'];
 const DEFAULT_METHODS = ['Crédito', 'Efectivo', 'Ahorros', 'Débito', 'Transferencia'];
 const DEFAULT_RESPONSIBLES = ['Yo', 'Madre', 'Padre', 'Hijo', 'Abuelo'];
+
+const DEFAULT_SPENDING_GOAL = {
+  amount: 0,
+  period: 'mes',
+  hours: 24,
+  startDate: '',
+  endDate: ''
+};
 
 // Fuentes de ingreso predeterminadas vinculadas a cuentas iniciales
 function buildDefaultIncomeSources(availableMethods) {
@@ -31,7 +39,7 @@ function buildDefaultIncomeSources(availableMethods) {
 }
 
 // ============================================================================
-// UTILIDADES DE FECHA, MIGRACIÓN Y ALMACENAMIENTO LOCAL (OFFLINE-FIRST)
+// UTILIDADES DE FECHA, FORMATO NUMÉRICO, MIGRACIÓN Y ALMACENAMIENTO LOCAL
 // ============================================================================
 
 // Parsea una fecha 'YYYY-MM-DD' en hora local evitando desfases UTC
@@ -54,6 +62,34 @@ function getTodayLocalISO() {
   const m = String(now.getMonth() + 1).padStart(2, '0');
   const d = String(now.getDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
+}
+
+// Limpia un texto ingresado dejando solo dígitos y un punto decimal
+function sanitizeAmountInput(raw) {
+  const noCommas = String(raw || '').replace(/,/g, '');
+  let result = '';
+  let hasDot = false;
+  for (let i = 0; i < noCommas.length; i++) {
+    const ch = noCommas[i];
+    if (ch >= '0' && ch <= '9') {
+      result += ch;
+    } else if (ch === '.' && !hasDot) {
+      hasDot = true;
+      result += ch;
+    }
+  }
+  return result;
+}
+
+// Formatea un número limpio con separadores visuales de miles, millones, etc.
+function formatAmountWithSeparators(cleanStr) {
+  if (cleanStr === '' || cleanStr === null || cleanStr === undefined) return '';
+  const parts = String(cleanStr).split('.');
+  const intPart = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  if (parts.length > 1) {
+    return `${intPart}.${parts[1]}`;
+  }
+  return intPart;
 }
 
 // Migra suavemente registros antiguos asegurando createdAt y updatedAt
@@ -505,6 +541,24 @@ const ClipboardPaste = (p) =>
     React.createElement('path', { d: 'm17 10 4 4-4 4' })
   );
 
+const MoreVertical = (p) =>
+  React.createElement(
+    SvgIcon,
+    p,
+    React.createElement('circle', { cx: '12', cy: '5', r: '1.5', fill: 'currentColor' }),
+    React.createElement('circle', { cx: '12', cy: '12', r: '1.5', fill: 'currentColor' }),
+    React.createElement('circle', { cx: '12', cy: '19', r: '1.5', fill: 'currentColor' })
+  );
+
+const Target = (p) =>
+  React.createElement(
+    SvgIcon,
+    p,
+    React.createElement('circle', { cx: '12', cy: '12', r: '10' }),
+    React.createElement('circle', { cx: '12', cy: '12', r: '6' }),
+    React.createElement('circle', { cx: '12', cy: '12', r: '2' })
+  );
+
 // Marcas de agua de las tarjetas de capital: billete, y flecha + monedas (ingresado / gastado)
 const Banknote = (p) =>
   React.createElement(
@@ -606,6 +660,8 @@ const OFFLINE_EXTRA_CSS = `
   .h-28 { height: 7rem; }
   .w-36 { width: 9rem; }
   .h-36 { height: 9rem; }
+  .w-44 { width: 11rem; }
+  .h-44 { height: 11rem; }
   .w-40 { width: 10rem; }
   .h-1\\.5 { height: 0.375rem; }
   .h-2\\.5 { height: 0.625rem; }
@@ -745,8 +801,8 @@ const OFFLINE_EXTRA_CSS = `
     padding-left: 0 !important;
   }
 
-  /* Barra lateral y 2 columnas solo en pantallas anchas (>= 1024px) y horizontales */
-  @media (min-width: 1024px) and (orientation: landscape) {
+  /* Barra lateral y 2 columnas en orientación horizontal (incluyendo móvil) o pantallas anchas (>= 1024px) */
+  @media (orientation: landscape), (min-width: 1024px) {
     .hestia-sidebar {
       display: flex !important;
       width: 16rem;
@@ -755,6 +811,7 @@ const OFFLINE_EXTRA_CSS = `
       top: 0;
       bottom: 0;
       left: 0;
+      overflow-y: auto;
     }
     .hestia-mobile-header {
       display: none !important;
@@ -970,6 +1027,37 @@ const HESTIA_DESIGN_CSS = `
   border-color: var(--hx-red-line);
   box-shadow: 0 14px 32px -16px var(--hx-red-glow);
   transform: translateY(-2px);
+}
+.hestia-root .hx-panel-income {
+  position: relative;
+  overflow: hidden;
+  border-color: rgba(22, 163, 74, 0.28);
+  background-image: linear-gradient(155deg, rgba(22, 163, 74, 0.09) 0%, transparent 48%);
+  box-shadow: 0 14px 34px -22px rgba(22, 163, 74, 0.45), var(--hx-shadow-sm);
+}
+.hestia-root .hx-panel-expense {
+  position: relative;
+  overflow: hidden;
+  border-color: rgba(227, 38, 54, 0.28);
+  background-image: linear-gradient(155deg, rgba(227, 38, 54, 0.09) 0%, transparent 48%);
+  box-shadow: 0 14px 34px -22px rgba(227, 38, 54, 0.45), var(--hx-shadow-sm);
+}
+.hestia-root .hx-goal-card {
+  position: relative;
+  overflow: hidden;
+  box-shadow: 0 12px 30px -20px rgba(28, 25, 23, 0.25), var(--hx-shadow-sm);
+}
+.hestia-root .hx-goal-track {
+  width: 100%;
+  height: 0.65rem;
+  border-radius: 9999px;
+  overflow: hidden;
+  background-color: var(--hx-surface-3);
+}
+.hestia-root .hx-goal-fill {
+  height: 100%;
+  border-radius: 9999px;
+  transition: width 0.6s var(--hx-ease), background-color 0.3s ease;
 }
 
 /* ---------- 5. BOTONES PRIMARIOS ---------- */
@@ -1543,6 +1631,15 @@ function App() {
   const [darkMode, setDarkMode] = useLocalDB('hestia_dark_mode', true);
   const [decimals, setDecimals] = useLocalDB('hestia_decimals', 0);
   const [appScale, setAppScale] = useLocalDB('hestia_scale', 16);
+  const [showSpendingGoal, setShowSpendingGoal] = useLocalDB('hestia_show_spending_goal', true);
+  const [sidebarExpenseFilter, setSidebarExpenseFilter] = useLocalDB('hestia_sidebar_expense_filter', 'mes');
+  const [spendingGoal, setSpendingGoal] = useLocalDB('hestia_spending_goal', () => ({
+    amount: 0,
+    period: 'mes',
+    hours: 24,
+    startDate: getTodayLocalISO(),
+    endDate: getTodayLocalISO()
+  }));
 
   // Navegación principal
   const [activeTab, setActiveTab] = useState('inicio');
@@ -1573,6 +1670,7 @@ function App() {
 
   const [isIncomeModalOpen, setIsIncomeModalOpen] = useState(false);
   const [incomeToEdit, setIncomeToEdit] = useState(null);
+  const [incomeDefaultMethod, setIncomeDefaultMethod] = useState(null);
 
   // Sistema global de confirmación y notificaciones (reemplaza alert/confirm nativos)
   const [confirmDialog, setConfirmDialog] = useState(null);
@@ -1707,13 +1805,15 @@ function App() {
   );
 
   // --- Handlers CRUD Ingresos ---
-  const openIncomeModal = useCallback((income) => {
+  const openIncomeModal = useCallback((income, preferredMethod) => {
     setIncomeToEdit(income || null);
+    setIncomeDefaultMethod(preferredMethod || null);
     setIsIncomeModalOpen(true);
   }, []);
 
   const closeIncomeModal = useCallback(() => {
     setIncomeToEdit(null);
+    setIncomeDefaultMethod(null);
     setIsIncomeModalOpen(false);
   }, []);
 
@@ -1817,6 +1917,12 @@ function App() {
         if (typeof importedData.preferences.appScale === 'number') {
           setAppScale(importedData.preferences.appScale);
         }
+        if (typeof importedData.preferences.showSpendingGoal === 'boolean') {
+          setShowSpendingGoal(importedData.preferences.showSpendingGoal);
+        }
+        if (importedData.preferences.spendingGoal && typeof importedData.preferences.spendingGoal === 'object') {
+          setSpendingGoal(Object.assign({}, DEFAULT_SPENDING_GOAL, importedData.preferences.spendingGoal));
+        }
       }
 
       showToast('Perfil restaurado con éxito', 'success');
@@ -1832,6 +1938,8 @@ function App() {
       setDarkMode,
       setDecimals,
       setAppScale,
+      setShowSpendingGoal,
+      setSpendingGoal,
       showToast
     ]
   );
@@ -1849,7 +1957,9 @@ function App() {
         'hestia_income_sources',
         'hestia_dark_mode',
         'hestia_decimals',
-        'hestia_scale'
+        'hestia_scale',
+        'hestia_show_spending_goal',
+        'hestia_spending_goal'
       ];
       keysToClear.forEach((k) => window.localStorage.removeItem(k));
     } catch (e) {
@@ -1866,6 +1976,14 @@ function App() {
     setDarkMode(true);
     setDecimals(0);
     setAppScale(16);
+    setShowSpendingGoal(true);
+    setSpendingGoal({
+      amount: 0,
+      period: 'mes',
+      hours: 24,
+      startDate: getTodayLocalISO(),
+      endDate: getTodayLocalISO()
+    });
     setActiveTab('inicio');
     showToast('Perfil borrado y restablecido de fábrica', 'success');
   }, [
@@ -1879,6 +1997,8 @@ function App() {
     setDarkMode,
     setDecimals,
     setAppScale,
+    setShowSpendingGoal,
+    setSpendingGoal,
     showToast
   ]);
 
@@ -1886,6 +2006,35 @@ function App() {
     () => methods.reduce((acc, m) => acc + calculateAccountBalance(m), 0),
     [methods, calculateAccountBalance]
   );
+
+  const sidebarTotalSpent = useMemo(() => {
+    const now = new Date();
+    return expenses
+      .filter((item) => {
+        if (sidebarExpenseFilter === 'historico') return true;
+        const d = parseLocalDate(item.date);
+        if (sidebarExpenseFilter === 'año') return d.getFullYear() === now.getFullYear();
+        if (sidebarExpenseFilter === 'mes') {
+          return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
+        }
+        if (sidebarExpenseFilter === 'semana') {
+          const pastWeek = new Date(now);
+          pastWeek.setDate(now.getDate() - 7);
+          pastWeek.setHours(0, 0, 0, 0);
+          return d >= pastWeek;
+        }
+        if (sidebarExpenseFilter === 'dia') {
+          return d.toDateString() === now.toDateString();
+        }
+        return true;
+      })
+      .reduce((acc, curr) => acc + (Number(curr.amount) || 0), 0);
+  }, [expenses, sidebarExpenseFilter]);
+
+  const sidebarFilterLabel = useMemo(() => {
+    const found = HISTORY_PERIOD_OPTIONS.find((opt) => opt.value === sidebarExpenseFilter);
+    return found ? found.label : 'Mes';
+  }, [sidebarExpenseFilter]);
 
   const appStateSnapshot = useMemo(
     () => ({
@@ -1896,9 +2045,28 @@ function App() {
       incomes: incomes,
       expenses: expenses,
       funds: funds,
-      preferences: { darkMode: darkMode, decimals: decimals, appScale: appScale }
+      preferences: {
+        darkMode: darkMode,
+        decimals: decimals,
+        appScale: appScale,
+        showSpendingGoal: showSpendingGoal,
+        spendingGoal: spendingGoal
+      }
     }),
-    [methods, incomeSources, categories, responsibles, incomes, expenses, funds, darkMode, decimals, appScale]
+    [
+      methods,
+      incomeSources,
+      categories,
+      responsibles,
+      incomes,
+      expenses,
+      funds,
+      darkMode,
+      decimals,
+      appScale,
+      showSpendingGoal,
+      spendingGoal
+    ]
   );
 
   if (isLoading) return React.createElement(LoadingScreen, null);
@@ -1997,6 +2165,51 @@ function App() {
           { className: `hx-ember-value ${globalTotalCapital >= 0 ? 'is-pos' : 'is-neg'}` },
           formatMoney(globalTotalCapital)
         ),
+        React.createElement(
+          'div',
+          {
+            style: {
+              marginTop: '0.75rem',
+              paddingTop: '0.65rem',
+              borderTop: '1px solid rgba(255, 255, 255, 0.1)'
+            }
+          },
+          React.createElement(
+            'div',
+            { className: 'flex items-center justify-between gap-2' },
+            React.createElement('p', { className: 'hx-ember-label' }, 'Total Gastado'),
+            React.createElement(
+              'div',
+              {
+                className: 'hx-glass-select',
+                style: { padding: '0.2rem 0.55rem', borderRadius: '0.6rem', gap: '0.25rem' }
+              },
+              React.createElement(
+                'span',
+                { className: 'hx-glass-value', style: { fontSize: '0.6875rem' } },
+                sidebarFilterLabel
+              ),
+              React.createElement(ChevronDown, { size: 12, className: 'hx-caret' }),
+              React.createElement(
+                'select',
+                {
+                  value: sidebarExpenseFilter,
+                  onChange: (e) => setSidebarExpenseFilter(e.target.value),
+                  'aria-label': 'Filtrar total gastado en barra lateral',
+                  className: 'hx-select-pill-native'
+                },
+                HISTORY_PERIOD_OPTIONS.map((opt) =>
+                  React.createElement('option', { key: opt.value, value: opt.value }, opt.label)
+                )
+              )
+            )
+          ),
+          React.createElement(
+            'p',
+            { className: 'hx-ember-value is-neg', style: { marginTop: '0.2rem' } },
+            `-${formatMoney(sidebarTotalSpent)}`
+          )
+        ),
         React.createElement('div', { className: 'hx-ember-foot' }, `v${APP_VERSION}`)
       )
     ),
@@ -2046,7 +2259,11 @@ function App() {
               onAddNewIncome: () => openIncomeModal(null),
               onEditExpense: openExpenseModal,
               onDeleteExpense: handleDeleteExpense,
-              onAddNewExpense: () => openExpenseModal(null)
+              onAddNewExpense: () => openExpenseModal(null),
+              showSpendingGoal: showSpendingGoal,
+              spendingGoal: spendingGoal,
+              setSpendingGoal: setSpendingGoal,
+              showToast: showToast
             }),
 
           activeTab === 'historial' &&
@@ -2079,6 +2296,7 @@ function App() {
               setIncomeSources: setIncomeSources,
               calculateAccountBalance: calculateAccountBalance,
               formatMoney: formatMoney,
+              onAddIncomeForAccount: (accName) => openIncomeModal(null, accName),
               requestConfirm: requestConfirm,
               showToast: showToast
             }),
@@ -2091,6 +2309,8 @@ function App() {
               setDecimals: setDecimals,
               appScale: appScale,
               setAppScale: setAppScale,
+              showSpendingGoal: showSpendingGoal,
+              setShowSpendingGoal: setShowSpendingGoal,
               setShowAbout: setShowAbout,
               appState: appStateSnapshot,
               onImportProfile: handleImportProfileData,
@@ -2198,6 +2418,7 @@ function App() {
     isIncomeModalOpen &&
       React.createElement(IncomeFormModal, {
         income: incomeToEdit,
+        defaultMethod: incomeDefaultMethod,
         onSave: handleSaveIncome,
         onClose: closeIncomeModal,
         incomeSources: incomeSources,
@@ -2318,7 +2539,7 @@ function NavItem({ icon, label, isActive, onClick }) {
 }
 
 // ============================================================================
-// MÓDULO 2: VISTA INICIO (ACOPLAMIENTO DINÁMICO Y ESTADO VACÍO COMPACTO)
+// MÓDULO 2: VISTA INICIO (FILTRO COMPACTO, META DE GASTO Y PANELES VISTOSOS)
 // ============================================================================
 function TxRow({ item, kind, group, prefix, formatMoney, onEdit, onDelete, inset }) {
   const isIncome = kind === 'income';
@@ -2407,10 +2628,95 @@ function filterAndSortDashboardList(items, filterMode) {
 }
 
 const DASHBOARD_FILTER_OPTIONS = [
-  { value: '7days', label: 'Recientes (7 días)' },
+  { value: '7days', label: 'Reciente (7 días)' },
   { value: 'added', label: 'Últimos agregados' },
   { value: 'edited', label: 'Últimos editados' }
 ];
+
+const GOAL_PERIOD_OPTIONS = [
+  { value: 'horas', label: 'Horas' },
+  { value: 'dia', label: 'Día' },
+  { value: 'semana', label: 'Semana' },
+  { value: 'mes', label: 'Mes' },
+  { value: 'año', label: 'Año' },
+  { value: 'rango', label: 'Rango de fechas' }
+];
+
+function computeGoalSpent(expenses, goal) {
+  if (!Array.isArray(expenses) || !goal) return 0;
+  const now = new Date();
+  const period = goal.period || 'mes';
+
+  const matching = expenses.filter((ex) => {
+    if (period === 'horas') {
+      const hrs = Math.max(1, Number(goal.hours) || 24);
+      const cutoff = Date.now() - hrs * 3600 * 1000;
+      const itemTs = ex.createdAt
+        ? new Date(ex.createdAt).getTime()
+        : ex.timestamp || parseLocalDate(ex.date).getTime();
+      return itemTs >= cutoff && itemTs <= Date.now();
+    }
+
+    const d = parseLocalDate(ex.date);
+    if (period === 'dia') {
+      return d.toDateString() === now.toDateString();
+    }
+    if (period === 'semana') {
+      const pastWeek = new Date(now);
+      pastWeek.setDate(now.getDate() - 7);
+      pastWeek.setHours(0, 0, 0, 0);
+      return d >= pastWeek;
+    }
+    if (period === 'mes') {
+      return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
+    }
+    if (period === 'año') {
+      return d.getFullYear() === now.getFullYear();
+    }
+    if (period === 'rango') {
+      let ok = true;
+      if (goal.startDate) {
+        const startD = parseLocalDate(goal.startDate);
+        startD.setHours(0, 0, 0, 0);
+        if (d < startD) ok = false;
+      }
+      if (goal.endDate) {
+        const endD = parseLocalDate(goal.endDate);
+        endD.setHours(23, 59, 59, 999);
+        if (d > endD) ok = false;
+      }
+      return ok;
+    }
+    return true;
+  });
+
+  return matching.reduce((acc, item) => acc + (Number(item.amount) || 0), 0);
+}
+
+function getGoalPeriodLabel(goal) {
+  if (!goal) return 'Meta de Gasto';
+  switch (goal.period) {
+    case 'horas': {
+      const h = Math.max(1, Number(goal.hours) || 24);
+      return `Últimas ${h} ${h === 1 ? 'hora' : 'horas'}`;
+    }
+    case 'dia':
+      return 'Hoy (Día)';
+    case 'semana':
+      return 'Semana (7 días)';
+    case 'mes':
+      return 'Mes actual';
+    case 'año':
+      return 'Año actual';
+    case 'rango':
+      if (goal.startDate && goal.endDate) return `${goal.startDate} a ${goal.endDate}`;
+      if (goal.startDate) return `Desde ${goal.startDate}`;
+      if (goal.endDate) return `Hasta ${goal.endDate}`;
+      return 'Rango de fechas';
+    default:
+      return 'Mes actual';
+  }
+}
 
 function TabInicio({
   incomes,
@@ -2421,12 +2727,17 @@ function TabInicio({
   onAddNewIncome,
   onEditExpense,
   onDeleteExpense,
-  onAddNewExpense
+  onAddNewExpense,
+  showSpendingGoal,
+  spendingGoal,
+  setSpendingGoal,
+  showToast
 }) {
   // Filtro Global (Superior) e Individuales (por columna)
   const [globalFilter, setGlobalFilter] = useState('7days');
   const [incomeFilter, setIncomeFilter] = useState('7days');
   const [expenseFilter, setExpenseFilter] = useState('7days');
+  const [showGoalModal, setShowGoalModal] = useState(false);
 
   const handleGlobalFilterChange = (val) => {
     setGlobalFilter(val);
@@ -2448,11 +2759,16 @@ function TabInicio({
     if (globalFilter === 'custom') {
       return [
         ...DASHBOARD_FILTER_OPTIONS,
-        { value: 'custom', label: 'Personalizado (por columna)', disabled: true }
+        { value: 'custom', label: 'Personalizado', disabled: true }
       ];
     }
     return DASHBOARD_FILTER_OPTIONS;
   }, [globalFilter]);
+
+  const globalFilterLabel = useMemo(() => {
+    const found = globalFilterOptions.find((o) => o.value === globalFilter);
+    return found ? found.label : 'Reciente (7 días)';
+  }, [globalFilterOptions, globalFilter]);
 
   const displayedIncomes = useMemo(
     () => filterAndSortDashboardList(incomes, incomeFilter),
@@ -2474,85 +2790,276 @@ function TabInicio({
     [displayedExpenses]
   );
 
+  // Cálculos para la Meta de Gasto
+  const goalLimit = Number(spendingGoal && spendingGoal.amount) || 0;
+  const goalSpent = useMemo(
+    () => computeGoalSpent(expenses, spendingGoal),
+    [expenses, spendingGoal]
+  );
+  const goalRemaining = goalLimit - goalSpent;
+  const goalPct = goalLimit > 0 ? Math.min(100, (goalSpent / goalLimit) * 100) : 0;
+  const goalRawPct = goalLimit > 0 ? Math.round((goalSpent / goalLimit) * 100) : 0;
+  const isOverGoal = goalLimit > 0 && goalSpent > goalLimit;
+  const goalBarColor = isOverGoal
+    ? '#E32636'
+    : goalRawPct >= 75
+    ? '#F59E0B'
+    : '#16A34A';
+
   return React.createElement(
     'div',
-    { className: 'space-y-6 animate-in fade-in duration-300' },
+    { className: 'space-y-5 animate-in fade-in duration-300' },
 
-    // Cabecera compacta de Inicio con Filtro Global desplegable en todo el botón
+    // Botón de Filtro a la derecha con texto pequeño debajo del tipo de filtro
     React.createElement(
       'div',
-      {
-        className:
-          'flex flex-wrap items-center justify-between gap-4 bg-white dark:bg-gray-900 px-4 py-4 sm:px-5 rounded-3xl border border-gray-200 dark:border-gray-800 hx-card'
-      },
+      { className: 'flex justify-end items-center' },
       React.createElement(
         'div',
-        null,
+        { className: 'relative inline-flex flex-col items-end' },
         React.createElement(
-          'h2',
-          { className: 'text-lg sm:text-xl font-black text-gray-900 dark:text-white leading-tight' },
-          'Panel Principal'
+          'div',
+          {
+            className:
+              'w-10 h-10 rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 shadow-sm flex items-center justify-center text-[#E32636] hover:border-[#E32636] transition-colors cursor-pointer hx-card'
+          },
+          React.createElement(Filter, { size: 18 })
         ),
         React.createElement(
-          'p',
-          { className: 'text-xs text-gray-500 dark:text-gray-400 mt-0.5' },
-          'Registro rápido y movimientos recientes'
+          'span',
+          {
+            className:
+              'text-[10px] font-bold text-gray-500 dark:text-gray-400 mt-1 text-right leading-none'
+          },
+          globalFilterLabel
+        ),
+        React.createElement(
+          'select',
+          {
+            value: globalFilter,
+            onChange: (e) => handleGlobalFilterChange(e.target.value),
+            'aria-label': 'Filtro global de inicio',
+            className: 'hx-select-pill-native'
+          },
+          globalFilterOptions.map((opt) =>
+            React.createElement(
+              'option',
+              { key: opt.value, value: opt.value, disabled: Boolean(opt.disabled) },
+              opt.label
+            )
+          )
         )
-      ),
-
-      React.createElement(FullSelectPill, {
-        value: globalFilter,
-        onChange: handleGlobalFilterChange,
-        options: globalFilterOptions,
-        ariaLabel: 'Filtro global de inicio',
-        prefixLabel: 'Filtro:',
-        leadingIcon: React.createElement(Filter, { size: 15, className: 'text-[#E32636]' }),
-        tone: 'expense'
-      })
+      )
     ),
 
-    // Distribución Dual Acoplada al Contenido Real con separación clara entre columnas
+    // Tarjeta de Meta de Gasto (oculta si el usuario la desactiva desde Configuración)
+    showSpendingGoal &&
+      React.createElement(
+        'section',
+        {
+          className:
+            'bg-white dark:bg-gray-900 rounded-3xl p-4 sm:p-5 border border-gray-200 dark:border-gray-800 hx-goal-card hx-rise'
+        },
+        goalLimit <= 0
+          ? React.createElement(
+              'div',
+              { className: 'flex flex-wrap items-center justify-between gap-3' },
+              React.createElement(
+                'div',
+                { className: 'flex items-center gap-3' },
+                React.createElement(
+                  'div',
+                  {
+                    className:
+                      'w-10 h-10 rounded-2xl bg-red-500/10 text-[#E32636] flex items-center justify-center shrink-0'
+                  },
+                  React.createElement(Target, { size: 20 })
+                ),
+                React.createElement(
+                  'div',
+                  null,
+                  React.createElement(
+                    'h3',
+                    { className: 'font-black text-sm text-gray-900 dark:text-white' },
+                    'Meta de Gasto'
+                  ),
+                  React.createElement(
+                    'p',
+                    { className: 'text-xs text-gray-500 dark:text-gray-400' },
+                    'Define cuánto puedes gastar por horas, día, semana, mes, año o rango'
+                  )
+                )
+              ),
+              React.createElement(
+                'button',
+                {
+                  type: 'button',
+                  onClick: () => setShowGoalModal(true),
+                  className:
+                    'bg-[#E32636] hover:bg-red-700 text-white px-4 py-2 rounded-xl font-black text-xs flex items-center gap-1.5 shadow-md active:scale-95 transition'
+                },
+                React.createElement(Target, { size: 14 }),
+                React.createElement('span', null, 'Configurar Meta')
+              )
+            )
+          : React.createElement(
+              'div',
+              { className: 'space-y-3' },
+              React.createElement(
+                'div',
+                { className: 'flex flex-wrap items-center justify-between gap-3' },
+                React.createElement(
+                  'div',
+                  { className: 'flex items-center gap-3' },
+                  React.createElement(
+                    'div',
+                    {
+                      className: `w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 ${
+                        isOverGoal
+                          ? 'bg-red-500/15 text-[#E32636]'
+                          : 'bg-green-500/10 text-green-500'
+                      }`
+                    },
+                    React.createElement(Target, { size: 20 })
+                  ),
+                  React.createElement(
+                    'div',
+                    null,
+                    React.createElement(
+                      'div',
+                      { className: 'flex items-center gap-2 flex-wrap' },
+                      React.createElement(
+                        'h3',
+                        { className: 'font-black text-sm text-gray-900 dark:text-white' },
+                        'Meta de Gasto'
+                      ),
+                      React.createElement(
+                        'span',
+                        {
+                          className:
+                            'text-[10px] font-bold px-2 py-0.5 rounded-full bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300'
+                        },
+                        getGoalPeriodLabel(spendingGoal)
+                      )
+                    ),
+                    React.createElement(
+                      'p',
+                      { className: 'text-xs text-gray-500 dark:text-gray-400 mt-0.5' },
+                      isOverGoal
+                        ? `Excedido por ${formatMoney(Math.abs(goalRemaining))}`
+                        : `Disponible para gastar: ${formatMoney(goalRemaining)}`
+                    )
+                  )
+                ),
+
+                React.createElement(
+                  'div',
+                  { className: 'flex items-center gap-2 ml-auto' },
+                  React.createElement(
+                    'span',
+                    {
+                      className: `text-xs font-black px-2.5 py-1 rounded-xl ${
+                        isOverGoal
+                          ? 'bg-red-500/15 text-[#E32636]'
+                          : 'bg-gray-100 dark:bg-gray-800 text-gray-800 dark:text-gray-100'
+                      }`
+                    },
+                    `${goalRawPct}%`
+                  ),
+                  React.createElement(
+                    'button',
+                    {
+                      type: 'button',
+                      onClick: () => setShowGoalModal(true),
+                      title: 'Editar meta de gasto',
+                      className:
+                        'p-2 rounded-xl bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-200 transition'
+                    },
+                    React.createElement(Edit2, { size: 15 })
+                  )
+                )
+              ),
+
+              React.createElement(
+                'div',
+                { className: 'hx-goal-track' },
+                React.createElement('div', {
+                  className: 'hx-goal-fill',
+                  style: { width: `${goalPct}%`, backgroundColor: goalBarColor }
+                })
+              ),
+
+              React.createElement(
+                'div',
+                { className: 'flex items-center justify-between text-xs font-bold' },
+                React.createElement(
+                  'span',
+                  { className: isOverGoal ? 'text-[#E32636]' : 'text-gray-600 dark:text-gray-300' },
+                  `Gastado: ${formatMoney(goalSpent)}`
+                ),
+                React.createElement(
+                  'span',
+                  { className: 'text-gray-900 dark:text-white' },
+                  `Límite: ${formatMoney(goalLimit)}`
+                )
+              )
+            )
+      ),
+
+    // Distribución Dual Vistosa para Ingresos y Gastos
     React.createElement(
       'div',
       { className: 'grid grid-cols-1 lg:grid-cols-2 gap-6 items-start' },
 
       // ======================================================================
-      // COLUMNA IZQUIERDA: INGRESOS
+      // COLUMNA IZQUIERDA: INGRESOS (DISEÑO VISTOSO)
       // ======================================================================
       React.createElement(
         'section',
         {
           className:
-            'bg-white dark:bg-gray-900 rounded-3xl p-4 sm:p-5 shadow-sm border border-gray-200 dark:border-gray-800 flex flex-col hx-card'
+            'bg-white dark:bg-gray-900 rounded-3xl p-4 sm:p-5 border flex flex-col hx-card hx-panel-income'
         },
         React.createElement(
           'div',
           {
             className:
-              'flex flex-wrap items-center justify-between gap-3 pb-4 mb-4 border-b border-gray-100 dark:border-gray-800'
+              'flex flex-wrap items-center justify-between gap-3 pb-4 mb-4 border-b border-gray-100 dark:border-gray-800 relative'
           },
           React.createElement(
             'div',
-            { className: 'flex items-center gap-2.5' },
+            { className: 'flex items-center gap-3' },
             React.createElement(
               'div',
               {
                 className:
-                  'w-9 h-9 rounded-2xl bg-green-500/10 text-green-500 flex items-center justify-center'
+                  'w-12 h-12 rounded-2xl bg-green-600 text-white flex items-center justify-center shadow-md shrink-0'
               },
-              React.createElement(ArrowDownLeft, { size: 20 })
+              React.createElement(ArrowDownLeft, { size: 24 })
             ),
             React.createElement(
               'div',
               null,
               React.createElement(
-                'h3',
-                { className: 'font-black text-base text-gray-900 dark:text-white leading-tight' },
-                'Ingresos'
+                'div',
+                { className: 'flex items-center gap-2' },
+                React.createElement(
+                  'h3',
+                  { className: 'font-black text-lg text-gray-900 dark:text-white leading-tight' },
+                  'Ingresos'
+                ),
+                React.createElement(
+                  'span',
+                  {
+                    className:
+                      'text-[10px] font-black px-2 py-0.5 rounded-full bg-green-500/10 text-green-500'
+                  },
+                  displayedIncomes.length
+                )
               ),
               React.createElement(
                 'span',
-                { className: 'text-xs font-extrabold text-green-500' },
+                { className: 'text-xl sm:text-2xl font-black text-green-500 tracking-tight block' },
                 `+${formatMoney(totalDisplayedIncomes)}`
               )
             )
@@ -2574,15 +3081,14 @@ function TabInicio({
               {
                 onClick: onAddNewIncome,
                 className:
-                  'bg-green-600 hover:bg-green-700 text-white px-3.5 py-2 rounded-xl font-black text-xs flex items-center gap-1.5 shadow-md active:scale-95 transition-all'
+                  'bg-green-600 hover:bg-green-700 text-white px-4 py-2.5 rounded-xl font-black text-xs flex items-center gap-1.5 shadow-md active:scale-95 transition-all'
               },
-              React.createElement(Plus, { size: 15 }),
+              React.createElement(Plus, { size: 16 }),
               React.createElement('span', null, 'Agregar Ingreso')
             )
           )
         ),
 
-        // Listado con espaciado entre resultados o Estado Vacío Compacto
         displayedIncomes.length === 0
           ? React.createElement(
               'div',
@@ -2609,42 +3115,54 @@ function TabInicio({
       ),
 
       // ======================================================================
-      // COLUMNA DERECHA: GASTOS
+      // COLUMNA DERECHA: GASTOS (DISEÑO VISTOSO)
       // ======================================================================
       React.createElement(
         'section',
         {
           className:
-            'bg-white dark:bg-gray-900 rounded-3xl p-4 sm:p-5 shadow-sm border border-gray-200 dark:border-gray-800 flex flex-col hx-card'
+            'bg-white dark:bg-gray-900 rounded-3xl p-4 sm:p-5 border flex flex-col hx-card hx-panel-expense'
         },
         React.createElement(
           'div',
           {
             className:
-              'flex flex-wrap items-center justify-between gap-3 pb-4 mb-4 border-b border-gray-100 dark:border-gray-800'
+              'flex flex-wrap items-center justify-between gap-3 pb-4 mb-4 border-b border-gray-100 dark:border-gray-800 relative'
           },
           React.createElement(
             'div',
-            { className: 'flex items-center gap-2.5' },
+            { className: 'flex items-center gap-3' },
             React.createElement(
               'div',
               {
                 className:
-                  'w-9 h-9 rounded-2xl bg-red-500/10 text-[#E32636] flex items-center justify-center'
+                  'w-12 h-12 rounded-2xl bg-[#E32636] text-white flex items-center justify-center shadow-md shrink-0'
               },
-              React.createElement(ArrowUpRight, { size: 20 })
+              React.createElement(ArrowUpRight, { size: 24 })
             ),
             React.createElement(
               'div',
               null,
               React.createElement(
-                'h3',
-                { className: 'font-black text-base text-gray-900 dark:text-white leading-tight' },
-                'Gastos'
+                'div',
+                { className: 'flex items-center gap-2' },
+                React.createElement(
+                  'h3',
+                  { className: 'font-black text-lg text-gray-900 dark:text-white leading-tight' },
+                  'Gastos'
+                ),
+                React.createElement(
+                  'span',
+                  {
+                    className:
+                      'text-[10px] font-black px-2 py-0.5 rounded-full bg-red-500/10 text-[#E32636]'
+                  },
+                  displayedExpenses.length
+                )
               ),
               React.createElement(
                 'span',
-                { className: 'text-xs font-extrabold text-[#E32636]' },
+                { className: 'text-xl sm:text-2xl font-black text-[#E32636] tracking-tight block' },
                 `-${formatMoney(totalDisplayedExpenses)}`
               )
             )
@@ -2666,15 +3184,14 @@ function TabInicio({
               {
                 onClick: onAddNewExpense,
                 className:
-                  'bg-[#E32636] hover:bg-red-700 text-white px-3.5 py-2 rounded-xl font-black text-xs flex items-center gap-1.5 shadow-md active:scale-95 transition-all'
+                  'bg-[#E32636] hover:bg-red-700 text-white px-4 py-2.5 rounded-xl font-black text-xs flex items-center gap-1.5 shadow-md active:scale-95 transition-all'
               },
-              React.createElement(Plus, { size: 15 }),
+              React.createElement(Plus, { size: 16 }),
               React.createElement('span', null, 'Agregar Gasto')
             )
           )
         ),
 
-        // Listado con espaciado entre resultados o Estado Vacío Compacto
         displayedExpenses.length === 0
           ? React.createElement(
               'div',
@@ -2698,6 +3215,184 @@ function TabInicio({
                 })
               )
             )
+      )
+    ),
+
+    // Modal para configurar la Meta de Gasto
+    showGoalModal &&
+      React.createElement(SpendingGoalModal, {
+        goal: spendingGoal,
+        onSave: (newGoal) => {
+          setSpendingGoal(newGoal);
+          setShowGoalModal(false);
+          if (showToast) showToast('Meta de gasto actualizada', 'success');
+        },
+        onClose: () => setShowGoalModal(false)
+      })
+  );
+}
+
+function SpendingGoalModal({ goal, onSave, onClose }) {
+  const [amount, setAmount] = useState(
+    goal && goal.amount > 0 ? String(goal.amount) : ''
+  );
+  const [period, setPeriod] = useState((goal && goal.period) || 'mes');
+  const [hours, setHours] = useState(
+    goal && goal.hours ? String(goal.hours) : '24'
+  );
+  const [startDate, setStartDate] = useState(
+    (goal && goal.startDate) || getTodayLocalISO()
+  );
+  const [endDate, setEndDate] = useState(
+    (goal && goal.endDate) || getTodayLocalISO()
+  );
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    const parsedAmount = parseFloat(amount);
+    onSave({
+      amount: !isNaN(parsedAmount) && parsedAmount > 0 ? parsedAmount : 0,
+      period: period,
+      hours: Math.max(1, parseInt(hours, 10) || 24),
+      startDate: startDate || getTodayLocalISO(),
+      endDate: endDate || getTodayLocalISO()
+    });
+  };
+
+  return React.createElement(
+    Modal,
+    { title: 'Meta de Gasto', onClose: onClose },
+    React.createElement(
+      'form',
+      { onSubmit: handleSubmit, className: 'space-y-4' },
+      React.createElement(
+        'div',
+        null,
+        React.createElement(
+          'label',
+          { className: 'text-[11px] font-bold uppercase text-gray-400 block mb-1' },
+          'Límite máximo a gastar'
+        ),
+        React.createElement(
+          'div',
+          { className: 'relative' },
+          React.createElement(
+            'span',
+            {
+              style: { left: '0.95rem' },
+              className: 'absolute top-1/2 -translate-y-1/2 text-gray-400 font-bold pointer-events-none'
+            },
+            '$'
+          ),
+          React.createElement('input', {
+            type: 'text',
+            inputMode: 'decimal',
+            value: formatAmountWithSeparators(amount),
+            onChange: (e) => setAmount(sanitizeAmountInput(e.target.value)),
+            placeholder: '0.00',
+            style: { padding: '0.875rem 1rem 0.875rem 2.25rem' },
+            className:
+              'w-full bg-gray-50 dark:bg-gray-800 rounded-2xl outline-none font-black text-xl dark:text-white border-2 border-transparent focus:border-[#E32636]',
+            autoFocus: true
+          })
+        )
+      ),
+
+      React.createElement(
+        'div',
+        null,
+        React.createElement(
+          'label',
+          { className: 'text-[11px] font-bold uppercase text-gray-400 block mb-1' },
+          'Período de la meta'
+        ),
+        React.createElement(
+          'select',
+          {
+            value: period,
+            onChange: (e) => setPeriod(e.target.value),
+            style: { padding: '0.875rem 1rem' },
+            className:
+              'w-full bg-gray-50 dark:bg-gray-800 rounded-2xl outline-none font-bold text-sm dark:text-white border-2 border-transparent focus:border-[#E32636]'
+          },
+          GOAL_PERIOD_OPTIONS.map((opt) =>
+            React.createElement('option', { key: opt.value, value: opt.value }, opt.label)
+          )
+        )
+      ),
+
+      period === 'horas' &&
+        React.createElement(
+          'div',
+          null,
+          React.createElement(
+            'label',
+            { className: 'text-[11px] font-bold uppercase text-gray-400 block mb-1' },
+            'Cantidad de horas'
+          ),
+          React.createElement('input', {
+            type: 'number',
+            min: '1',
+            step: '1',
+            value: hours,
+            onChange: (e) => setHours(e.target.value),
+            style: { padding: '0.875rem 1rem' },
+            className:
+              'w-full bg-gray-50 dark:bg-gray-800 rounded-2xl outline-none font-bold text-sm dark:text-white border-2 border-transparent focus:border-[#E32636]',
+            required: true
+          })
+        ),
+
+      period === 'rango' &&
+        React.createElement(
+          'div',
+          { className: 'grid grid-cols-2 gap-3' },
+          React.createElement(
+            'div',
+            null,
+            React.createElement(
+              'label',
+              { className: 'text-[11px] font-bold uppercase text-gray-400 block mb-1' },
+              'Desde'
+            ),
+            React.createElement('input', {
+              type: 'date',
+              value: startDate,
+              onChange: (e) => setStartDate(e.target.value),
+              style: { padding: '0.75rem' },
+              className:
+                'w-full bg-gray-50 dark:bg-gray-800 rounded-2xl outline-none font-bold text-xs dark:text-white dark:[color-scheme:dark] border-2 border-transparent focus:border-[#E32636]',
+              required: true
+            })
+          ),
+          React.createElement(
+            'div',
+            null,
+            React.createElement(
+              'label',
+              { className: 'text-[11px] font-bold uppercase text-gray-400 block mb-1' },
+              'Hasta'
+            ),
+            React.createElement('input', {
+              type: 'date',
+              value: endDate,
+              onChange: (e) => setEndDate(e.target.value),
+              style: { padding: '0.75rem' },
+              className:
+                'w-full bg-gray-50 dark:bg-gray-800 rounded-2xl outline-none font-bold text-xs dark:text-white dark:[color-scheme:dark] border-2 border-transparent focus:border-[#E32636]',
+              required: true
+            })
+          )
+        ),
+
+      React.createElement(
+        'button',
+        {
+          type: 'submit',
+          className:
+            'w-full bg-[#E32636] hover:bg-red-700 text-white font-black py-3.5 rounded-2xl transition shadow-lg active:scale-95'
+        },
+        'GUARDAR META'
       )
     )
   );
@@ -3529,13 +4224,15 @@ function TabCapital({
   setIncomeSources,
   calculateAccountBalance,
   formatMoney,
+  onAddIncomeForAccount,
   requestConfirm,
   showToast
 }) {
   const [showAddAccount, setShowAddAccount] = useState(false);
   const [newAccountName, setNewAccountName] = useState('');
   const [newAccountInitialBalance, setNewAccountInitialBalance] = useState('');
-  const [editingAccount, setEditingAccount] = useState(null);
+  const [selectedAccountMenu, setSelectedAccountMenu] = useState(null);
+  const [accountNameInput, setAccountNameInput] = useState('');
 
   const [showSourceModal, setShowSourceModal] = useState(false);
   const [editingSource, setEditingSource] = useState(null);
@@ -3573,73 +4270,51 @@ function TabCapital({
     showToast(`Cuenta "${val}" creada`, 'success');
   };
 
-  const openEditAccount = (accountName) => {
-    const currentBal = calculateAccountBalance(accountName);
-    setEditingAccount({
-      originalName: accountName,
-      name: accountName,
-      balance: currentBal.toString()
-    });
+  const openAccountMenu = (methodName) => {
+    setSelectedAccountMenu(methodName);
+    setAccountNameInput(methodName);
   };
 
-  const handleSaveEditAccount = (e) => {
+  const handleRenameAccount = (e) => {
     e.preventDefault();
-    if (!editingAccount) return;
-    const trimmedName = editingAccount.name.trim();
+    if (!selectedAccountMenu) return;
+    const trimmedName = accountNameInput.trim();
     if (!trimmedName) return;
-
-    const originalName = editingAccount.originalName;
-    if (trimmedName !== originalName && methods.includes(trimmedName)) {
+    if (trimmedName === selectedAccountMenu) {
+      showToast('El nombre de la cuenta no cambió', 'info');
+      return;
+    }
+    if (methods.includes(trimmedName)) {
       showToast('Ya existe otra cuenta con ese nombre', 'error');
       return;
     }
 
-    if (trimmedName !== originalName) {
-      setMethods((prev) => prev.map((m) => (m === originalName ? trimmedName : m)));
-      setFunds((prev) =>
-        prev.map((f) =>
-          f.method === originalName ? Object.assign({}, f, { method: trimmedName }) : f
-        )
-      );
-      setIncomes((prev) =>
-        prev.map((i) =>
-          i.method === originalName ? Object.assign({}, i, { method: trimmedName }) : i
-        )
-      );
-      setExpenses((prev) =>
-        prev.map((ex) =>
-          ex.method === originalName ? Object.assign({}, ex, { method: trimmedName }) : ex
-        )
-      );
-      setIncomeSources((prev) =>
-        prev.map((src) =>
-          src.defaultAccount === originalName
-            ? Object.assign({}, src, { defaultAccount: trimmedName })
-            : src
-        )
-      );
-    }
-
-    const currentBalanceBeforeRename = calculateAccountBalance(originalName);
-    const targetBalance = parseFloat(editingAccount.balance);
-    if (!isNaN(targetBalance)) {
-      const diff = Number((targetBalance - currentBalanceBeforeRename).toFixed(4));
-      if (Math.abs(diff) > 0.0001) {
-        setFunds((prev) => [
-          ...prev,
-          {
-            id: `adj-${Date.now()}`,
-            method: trimmedName,
-            amount: diff,
-            date: new Date().toISOString(),
-            note: 'Ajuste manual de saldo'
-          }
-        ]);
-      }
-    }
-
-    setEditingAccount(null);
-    showToast(`Cuenta "${trimmedName}" actualizada`, 'success');
+    const originalName = selectedAccountMenu;
+    setMethods((prev) => prev.map((m) => (m === originalName ? trimmedName : m)));
+    setFunds((prev) =>
+      prev.map((f) =>
+        f.method === originalName ? Object.assign({}, f, { method: trimmedName }) : f
+      )
+    );
+    setIncomes((prev) =>
+      prev.map((i) =>
+        i.method === originalName ? Object.assign({}, i, { method: trimmedName }) : i
+      )
+    );
+    setExpenses((prev) =>
+      prev.map((ex) =>
+        ex.method === originalName ? Object.assign({}, ex, { method: trimmedName }) : ex
+      )
+    );
+    setIncomeSources((prev) =>
+      prev.map((src) =>
+        src.defaultAccount === originalName
+          ? Object.assign({}, src, { defaultAccount: trimmedName })
+          : src
+      )
+    );
+    setSelectedAccountMenu(trimmedName);
+    showToast(`Cuenta renombrada a "${trimmedName}"`, 'success');
   };
 
   const handleDeleteAccount = (methodName) => {
@@ -3760,7 +4435,7 @@ function TabCapital({
           React.createElement(
             'p',
             { className: 'text-xs text-gray-500 dark:text-gray-400' },
-            'Administra tus cuentas y ajusta sus saldos disponibles'
+            'Administra tus cuentas y consulta sus saldos disponibles'
           )
         ),
         React.createElement(
@@ -3819,28 +4494,16 @@ function TabCapital({
             ),
 
             React.createElement(
-              'div',
-              { className: 'flex items-center gap-2 shrink-0' },
-              React.createElement(
-                'button',
-                {
-                  onClick: () => openEditAccount(method),
-                  className:
-                    'flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gray-100 dark:bg-gray-800 hover:bg-blue-500/15 text-gray-700 dark:text-gray-200 hover:text-blue-500 font-bold text-xs transition'
-                },
-                React.createElement(Edit2, { size: 13 }),
-                React.createElement('span', null, 'Editar')
-              ),
-              React.createElement(
-                'button',
-                {
-                  onClick: () => handleDeleteAccount(method),
-                  title: 'Eliminar cuenta',
-                  className:
-                    'text-gray-400 hover:text-[#E32636] transition-colors p-2 rounded-xl hover:bg-red-500/10'
-                },
-                React.createElement(Trash2, { size: 15 })
-              )
+              'button',
+              {
+                type: 'button',
+                onClick: () => openAccountMenu(method),
+                title: `Opciones de ${method}`,
+                'aria-label': `Opciones de ${method}`,
+                className:
+                  'p-2 rounded-xl text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-gray-900 dark:hover:text-white transition shrink-0'
+              },
+              React.createElement(MoreVertical, { size: 20 })
             )
           );
         })
@@ -3957,6 +4620,113 @@ function TabCapital({
       )
     ),
 
+    // Modal: Opciones de Cuenta (Tres puntos verticales)
+    selectedAccountMenu &&
+      React.createElement(
+        Modal,
+        {
+          title: selectedAccountMenu,
+          onClose: () => setSelectedAccountMenu(null)
+        },
+        (() => {
+          const accBalance = calculateAccountBalance(selectedAccountMenu);
+          return React.createElement(
+            'div',
+            { className: 'space-y-4' },
+            React.createElement(
+              'form',
+              { onSubmit: handleRenameAccount, className: 'space-y-2' },
+              React.createElement(
+                'label',
+                { className: 'text-[11px] font-bold uppercase text-gray-400 block' },
+                'Nombre de la Cuenta'
+              ),
+              React.createElement(
+                'div',
+                { className: 'flex gap-2 items-center' },
+                React.createElement('input', {
+                  type: 'text',
+                  value: accountNameInput,
+                  onChange: (e) => setAccountNameInput(e.target.value),
+                  style: { padding: '0.75rem 1rem' },
+                  className:
+                    'flex-1 bg-gray-50 dark:bg-gray-800 rounded-2xl outline-none font-bold text-sm dark:text-white border-2 border-gray-200 dark:border-gray-700 focus:border-[#E32636]',
+                  required: true
+                }),
+                React.createElement(
+                  'button',
+                  {
+                    type: 'submit',
+                    disabled:
+                      !accountNameInput.trim() || accountNameInput.trim() === selectedAccountMenu,
+                    className: `px-4 py-3 rounded-2xl font-black text-xs text-white transition shrink-0 ${
+                      accountNameInput.trim() && accountNameInput.trim() !== selectedAccountMenu
+                        ? 'bg-[#E32636] hover:bg-red-700 shadow-md active:scale-95'
+                        : 'bg-gray-400 dark:bg-gray-700 opacity-50 cursor-not-allowed'
+                    }`
+                  },
+                  'Guardar'
+                )
+              )
+            ),
+
+            React.createElement(
+              'div',
+              {
+                className:
+                  'p-4 rounded-2xl bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 space-y-1'
+              },
+              React.createElement(
+                'span',
+                { className: 'text-[11px] font-bold uppercase text-gray-400 block' },
+                'Saldo Actual'
+              ),
+              React.createElement(
+                'p',
+                {
+                  className: `text-2xl font-black ${
+                    accBalance >= 0 ? 'text-green-500' : 'text-[#E32636]'
+                  }`
+                },
+                formatMoney(accBalance)
+              )
+            ),
+
+            React.createElement(
+              'button',
+              {
+                type: 'button',
+                onClick: () => {
+                  const targetAcc = selectedAccountMenu;
+                  setSelectedAccountMenu(null);
+                  if (onAddIncomeForAccount) onAddIncomeForAccount(targetAcc);
+                },
+                className:
+                  'w-full bg-green-600 hover:bg-green-700 text-white py-3.5 px-4 rounded-2xl font-black text-sm flex items-center justify-center gap-2 shadow-md active:scale-95 transition-all'
+              },
+              React.createElement(Plus, { size: 18 }),
+              React.createElement('span', null, 'Agregar Ingreso')
+            ),
+
+            React.createElement(
+              'button',
+              {
+                type: 'button',
+                onClick: () => {
+                  const targetAcc = selectedAccountMenu;
+                  setSelectedAccountMenu(null);
+                  handleDeleteAccount(targetAcc);
+                },
+                className:
+                  'w-full flex items-center justify-center gap-2 bg-red-500/10 hover:bg-[#E32636] text-[#E32636] hover:text-white font-black text-sm py-3.5 px-4 rounded-2xl border border-red-500/30 transition active:scale-95'
+              },
+              React.createElement(Trash2, { size: 16 }),
+              React.createElement('span', null, 'Borrar Cuenta')
+            )
+          );
+        })()
+      ),
+
     // Modal: Crear Nueva Cuenta
     showAddAccount &&
       React.createElement(
@@ -3994,10 +4764,10 @@ function TabCapital({
               'Saldo Inicial (Opcional)'
             ),
             React.createElement('input', {
-              type: 'number',
-              step: '0.01',
-              value: newAccountInitialBalance,
-              onChange: (e) => setNewAccountInitialBalance(e.target.value),
+              type: 'text',
+              inputMode: 'decimal',
+              value: formatAmountWithSeparators(newAccountInitialBalance),
+              onChange: (e) => setNewAccountInitialBalance(sanitizeAmountInput(e.target.value)),
               placeholder: '0.00',
               style: { padding: '0.875rem 1rem' },
               className:
@@ -4012,86 +4782,6 @@ function TabCapital({
                 'w-full bg-[#E32636] hover:bg-red-700 text-white font-black py-3.5 rounded-2xl transition'
             },
             'CREAR CUENTA'
-          )
-        )
-      ),
-
-    // Modal: Editar Cuenta Existente
-    editingAccount &&
-      React.createElement(
-        Modal,
-        { title: 'Editar Cuenta', onClose: () => setEditingAccount(null) },
-        React.createElement(
-          'form',
-          { onSubmit: handleSaveEditAccount, className: 'space-y-4' },
-          React.createElement(
-            'div',
-            null,
-            React.createElement(
-              'label',
-              { className: 'text-[11px] font-bold uppercase text-gray-400 block mb-1' },
-              'Nombre de la Cuenta'
-            ),
-            React.createElement('input', {
-              type: 'text',
-              value: editingAccount.name,
-              onChange: (e) =>
-                setEditingAccount(
-                  Object.assign({}, editingAccount, { name: e.target.value })
-                ),
-              style: { padding: '0.875rem 1rem' },
-              className:
-                'w-full p-3.5 bg-gray-50 dark:bg-gray-800 rounded-2xl outline-none font-bold dark:text-white border-2 border-transparent focus:border-[#E32636]',
-              required: true
-            })
-          ),
-          React.createElement(
-            'div',
-            null,
-            React.createElement(
-              'label',
-              { className: 'text-[11px] font-bold uppercase text-gray-400 block mb-1' },
-              'Saldo Actual de la Cuenta'
-            ),
-            React.createElement(
-              'div',
-              { className: 'relative' },
-              React.createElement(
-                'span',
-                {
-                  style: { left: '0.95rem' },
-                  className: 'absolute top-1/2 -translate-y-1/2 text-gray-400 font-bold pointer-events-none'
-                },
-                '$'
-              ),
-              React.createElement('input', {
-                type: 'number',
-                step: '0.01',
-                value: editingAccount.balance,
-                onChange: (e) =>
-                  setEditingAccount(
-                    Object.assign({}, editingAccount, { balance: e.target.value })
-                  ),
-                style: { padding: '0.875rem 1rem 0.875rem 2.25rem' },
-                className:
-                  'w-full p-3.5 bg-gray-50 dark:bg-gray-800 rounded-2xl outline-none font-black text-xl dark:text-white border-2 border-transparent focus:border-[#E32636]',
-                required: true
-              })
-            ),
-            React.createElement(
-              'p',
-              { className: 'text-[11px] text-gray-400 mt-1.5' },
-              'Se registrará un ajuste automático para sincronizar el saldo exacto.'
-            )
-          ),
-          React.createElement(
-            'button',
-            {
-              type: 'submit',
-              className:
-                'w-full bg-[#E32636] hover:bg-red-700 text-white font-black py-3.5 rounded-2xl transition'
-            },
-            'GUARDAR CAMBIOS'
           )
         )
       ),
@@ -4171,6 +4861,8 @@ function TabConfiguracion({
   setDecimals,
   appScale,
   setAppScale,
+  showSpendingGoal,
+  setShowSpendingGoal,
   setShowAbout,
   appState,
   onImportProfile,
@@ -4191,7 +4883,7 @@ function TabConfiguracion({
   const [showImportModal, setShowImportModal] = useState(false);
   const [pastedJsonText, setPastedJsonText] = useState('');
 
-  const scalePercent = Math.round(((appScale - 12) / (22 - 12)) * 100);
+  const scalePercent = Math.max(0, Math.min(100, Math.round(((appScale - 8) / (22 - 8)) * 100)));
   const isDeletePhraseValid = deleteConfirmText.trim().toLowerCase() === 'borrar perfil';
 
   const handleConfirmDeleteProfile = (e) => {
@@ -4514,6 +5206,32 @@ function TabConfiguracion({
 
       React.createElement(
         'div',
+        { className: 'flex justify-between items-center pt-4 border-t border-gray-100 dark:border-gray-800' },
+        React.createElement(
+          'div',
+          { className: 'flex items-center' },
+          React.createElement(Target, { size: 20, className: 'mr-3 text-[#E32636]' }),
+          React.createElement('span', { className: 'font-bold' }, 'Meta de Gasto en Inicio')
+        ),
+        React.createElement(
+          'button',
+          {
+            type: 'button',
+            onClick: () => setShowSpendingGoal(!showSpendingGoal),
+            className: `w-12 h-6 rounded-full relative transition-colors ${
+              showSpendingGoal ? 'bg-[#E32636]' : 'bg-gray-300'
+            }`
+          },
+          React.createElement('div', {
+            className: `absolute top-1 w-4 h-4 bg-white rounded-full transition-all ${
+              showSpendingGoal ? 'right-1' : 'left-1'
+            }`
+          })
+        )
+      ),
+
+      React.createElement(
+        'div',
         { className: 'space-y-3 pt-4 border-t border-gray-100 dark:border-gray-800' },
         React.createElement(
           'div',
@@ -4561,7 +5279,7 @@ function TabConfiguracion({
               'button',
               {
                 type: 'button',
-                onClick: () => setAppScale(Math.max(12, appScale - 1)),
+                onClick: () => setAppScale(Math.max(8, appScale - 1)),
                 title: 'Reducir tamaño',
                 className:
                   'w-7 h-7 rounded-lg bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 font-black text-sm flex items-center justify-center text-gray-700 dark:text-gray-200 transition'
@@ -4605,7 +5323,7 @@ function TabConfiguracion({
           { className: 'py-1' },
           React.createElement('input', {
             type: 'range',
-            min: '12',
+            min: '8',
             max: '22',
             step: '1',
             value: appScale,
@@ -4621,7 +5339,7 @@ function TabConfiguracion({
         React.createElement(
           'div',
           { className: 'flex justify-between text-[10px] text-gray-400 font-bold uppercase' },
-          React.createElement('span', null, '12px (Min)'),
+          React.createElement('span', null, '8px (Min)'),
           React.createElement('span', null, '16px (Normal)'),
           React.createElement('span', null, '22px (Max)')
         )
@@ -5050,10 +5768,11 @@ function ExpenseFormModal({
 
   const handleSubmit = (e) => {
     if (e) e.preventDefault();
-    if (!amount || !description) return;
+    const parsed = parseFloat(amount);
+    if (!amount || isNaN(parsed) || !description) return;
     onSave({
       id: expense ? expense.id : Date.now().toString(),
-      amount: parseFloat(amount),
+      amount: parsed,
       description: description.trim(),
       date: date || getTodayLocalISO(),
       category: category || 'General',
@@ -5113,11 +5832,10 @@ function ExpenseFormModal({
                 '$'
               ),
               React.createElement('input', {
-                type: 'number',
-                step: '0.01',
+                type: 'text',
                 inputMode: 'decimal',
-                value: amount,
-                onChange: (e) => setAmount(e.target.value),
+                value: formatAmountWithSeparators(amount),
+                onChange: (e) => setAmount(sanitizeAmountInput(e.target.value)),
                 required: true,
                 placeholder: '0.00',
                 style: { paddingLeft: '2.25rem' },
@@ -5230,6 +5948,7 @@ function ExpenseFormModal({
 // ============================================================================
 function IncomeFormModal({
   income,
+  defaultMethod,
   onSave,
   onClose,
   incomeSources,
@@ -5253,6 +5972,8 @@ function IncomeFormModal({
   const [method, setMethod] = useState(
     income
       ? income.method
+      : defaultMethod && methods.includes(defaultMethod)
+      ? defaultMethod
       : initialSourceObj && methods.includes(initialSourceObj.defaultAccount)
       ? initialSourceObj.defaultAccount
       : methods[0] || ''
@@ -5265,7 +5986,7 @@ function IncomeFormModal({
   const handleSourceChange = (selectedSourceName) => {
     setSource(selectedSourceName);
     const matched = incomeSources.find((s) => s.name === selectedSourceName);
-    if (matched && matched.defaultAccount && methods.includes(matched.defaultAccount)) {
+    if (!defaultMethod && matched && matched.defaultAccount && methods.includes(matched.defaultAccount)) {
       setMethod(matched.defaultAccount);
     }
   };
@@ -5290,10 +6011,11 @@ function IncomeFormModal({
 
   const handleSubmit = (e) => {
     if (e) e.preventDefault();
-    if (!amount || !description) return;
+    const parsed = parseFloat(amount);
+    if (!amount || isNaN(parsed) || !description) return;
     onSave({
       id: income ? income.id : Date.now().toString(),
-      amount: parseFloat(amount),
+      amount: parsed,
       description: description.trim(),
       date: date || getTodayLocalISO(),
       source: source || 'Salario',
@@ -5353,11 +6075,10 @@ function IncomeFormModal({
                 '$'
               ),
               React.createElement('input', {
-                type: 'number',
-                step: '0.01',
+                type: 'text',
                 inputMode: 'decimal',
-                value: amount,
-                onChange: (e) => setAmount(e.target.value),
+                value: formatAmountWithSeparators(amount),
+                onChange: (e) => setAmount(sanitizeAmountInput(e.target.value)),
                 required: true,
                 placeholder: '0.00',
                 style: { paddingLeft: '2.25rem' },
@@ -6001,7 +6722,11 @@ function CustomPieChart({ data, colors, total, formatMoney, isExpanded }) {
     React.createElement(
       'div',
       {
-        style: { background: `conic-gradient(${stops})` },
+        style: {
+          background: `conic-gradient(${stops})`,
+          width: isExpanded ? '11rem' : '9rem',
+          height: isExpanded ? '11rem' : '9rem'
+        },
         onClick: () => setSelectedIdx(null),
         title: 'Toca un elemento de la leyenda para ver el detalle',
         className: `${
@@ -6011,6 +6736,10 @@ function CustomPieChart({ data, colors, total, formatMoney, isExpanded }) {
       React.createElement(
         'div',
         {
+          style: {
+            width: isExpanded ? '6.5rem' : '5rem',
+            height: isExpanded ? '6.5rem' : '5rem'
+          },
           className: `${
             isExpanded ? 'w-28 h-28' : 'w-20 h-20'
           } hx-donut-hole rounded-full flex flex-col items-center justify-center p-2 text-center shadow-inner`
