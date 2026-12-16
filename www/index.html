@@ -3,8 +3,12 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="theme-color" content="#E32636">
     <title>Hestia - Gestión Económica</title>
     <link rel="icon" type="image/x-icon" href="favicon.ico">
+    <link rel="manifest" href="manifest.json">
+    <link rel="apple-touch-icon" href="logoweb.jpeg">
+
     <!-- Tailwind CSS (compilado estáticamente, sin conexión) -->
     <link rel="stylesheet" href="vendor/tailwind.css">
 
@@ -33,11 +37,32 @@
         .duration-200 { --tw-duration: 200ms; }
         .duration-300 { --tw-duration: 300ms; }
         .duration-500 { --tw-duration: 500ms; }
+
+        /* Eleva la barra inferior por encima del logo flotante de Netlify */
+        @media (max-width: 1023px) {
+            html body .hestia-root nav.hestia-mobile-nav.hx-mobile-nav {
+                bottom: calc(3.85rem + env(safe-area-inset-bottom, 0px)) !important;
+            }
+            html body .hestia-root main {
+                padding-bottom: 8rem !important;
+            }
+            html body .hestia-root div.fixed.bottom-20 {
+                bottom: calc(8.25rem + env(safe-area-inset-bottom, 0px)) !important;
+            }
+        }
     </style>
 </head>
 <body class="bg-gray-50 dark:bg-gray-950">
     <div id="root"></div>
 
     <script src="vendor/app.js"></script>
+    <script>
+        if ('serviceWorker' in navigator && window.location.protocol.startsWith('http')) {
+            window.addEventListener('load', () => {
+                navigator.serviceWorker.register('./sw.js')
+                    .catch((err) => console.error('Error registrando Service Worker:', err));
+            });
+        }
+    </script>
 </body>
 </html>

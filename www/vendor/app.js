@@ -10,7 +10,7 @@ const {
 // CONSTANTES Y CONFIGURACIÓN INICIAL
 // ============================================================================
 const APP_VERSION = '2.6.0';
-const DEVELOPERS = 'Erika Milena Bernal y Juan Diego Quintero Zambrano';
+const DEVELOPERS = 'Juan Diego Quintero Zambrano';
 
 const DEFAULT_CATEGORIES = ['Servicios', 'Transporte', 'Comida', 'Hogar'];
 const DEFAULT_METHODS = ['Crédito', 'Efectivo', 'Ahorros', 'Débito', 'Transferencia'];
@@ -7054,4 +7054,26 @@ if (rootElement) {
   } else {
     ReactDOM.render(React.createElement(App), rootElement);
   }
+}
+
+// ============================================================================
+// REGISTRO DE SERVICE WORKER (SOPORTE PWA OFFLINE-FIRST)
+// ============================================================================
+if (
+  typeof window !== 'undefined' &&
+  'serviceWorker' in navigator &&
+  (window.location.protocol === 'https:' ||
+    window.location.hostname === 'localhost' ||
+    window.location.hostname === '127.0.0.1')
+) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker
+      .register('./sw.js', { scope: './' })
+      .then((registration) => {
+        registration.update().catch(() => {});
+      })
+      .catch((err) => {
+        console.warn('No se pudo registrar el Service Worker:', err);
+      });
+  });
 }

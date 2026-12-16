@@ -1,0 +1,25 @@
+{
+  "name": "Hestia - Gestión Económica",
+  "short_name": "Hestia",
+  "description": "Aplicación Web Progresiva (PWA) Offline-First para la Gestión de Finanzas Personales y del Hogar.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#181818",
+  "theme_color": "#E32636",
+  "lang": "es",
+  "categories": [
+    "finance",
+    "productivity",
+    "utilities"
+  ],
+  "icons": [
+    {
+      "src": "logoweb.jpeg",
+      "sizes": "192x192",
+      "type": "image/webp",
+      "purpose": "any"
+    }
+  ]
+}
