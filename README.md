@@ -9,7 +9,7 @@ https://hestia-embm-jdqz.netlify.app
 
 🏠 Hestia - Gestión Económica Personal
 
-Hestia es una aplicación web y móvil (APK) diseñada para el control exhaustivo de finanzas personales. Permite gestionar ingresos, gastos, ahorros y deudas con una interfaz moderna, oscura y minimalista, optimizada tanto para escritorio como para dispositivos móviles.
+Hestia es una aplicación web y móvil PWA + APK diseñada para el control exhaustivo de finanzas personales. Permite gestionar ingresos, gastos, ahorros y deudas con una interfaz moderna, oscura y minimalista, optimizada tanto para escritorio como para dispositivos móviles.
 
 
 🚀 Tecnologías Utilizadas
